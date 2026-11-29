@@ -28,6 +28,8 @@ import version
 from app_pages import LookPage, SettingsPage
 from cover_page import CoverPage
 from compare_page import ComparePage
+from image_compare_page import ImageComparePage
+from image_dupes_page import ImageDupesPage
 from downloads_page import DownloadsPage
 from duplicates_page import DuplicatesPage
 from gif_page import GifPage
@@ -43,6 +45,8 @@ TOOLS = [
     ("stills", "Make stills", "Stills", "stills", StillsPage),
     ("dup", "Duplicate videos", "Duplicates", "duplicate", DuplicatesPage),
     ("compare", "Compare videos", "Compare", "compare", ComparePage),
+    ("imgcmp", "Compare images", "Pictures", "compare_img", ImageComparePage),
+    ("imgdup", "Duplicate images", "Pic dupes", "dupe_img", ImageDupesPage),
     ("webp", "WebP to JPG", "WebP", "image", WebpPage),
     ("zip", "Zip subfolders", "Zip", "zip", ZipPage),
     ("copy", "Copy folder structure", "Structure", "copy_folder", CopyPage),

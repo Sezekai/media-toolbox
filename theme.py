@@ -230,6 +230,8 @@ def stylesheet():
     QLabel#drophint {{ background: {mix(GROUND, HIGHLIGHT, 0.14)}; border: 2px dashed {OUTLINE};
         border-radius: {rp}px; color: {TEXT}; font-size: {text_px("title") + 2}px; font-weight: 600; }}
     QFrame#setrow {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rc + 2}px; }}
+    QFrame#ipane {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
+    QFrame#ipane[best="true"] {{ border: {ow}px solid {ACCENT}; }}
     QFrame#ctile {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
     QFrame#ctile[best="true"] {{ border: {ow}px solid {ACCENT}; }}
     QFrame#ctile[drop="true"] {{ border: 1px dashed {DANGER}; background: {GROUND}; }}

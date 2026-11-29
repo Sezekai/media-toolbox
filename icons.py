@@ -184,6 +184,15 @@ def _draw(name, colour, size):
     elif name == "merge":        # two lines joining into one
         line((5, 5), (5, 10), (12, 15), (12, 20))
         line((19, 5), (19, 10), (12, 15))
+    elif name == "compare_img":  # two pictures side by side
+        box(2.5, 5, 11, 19, 1.5)
+        box(13, 5, 21.5, 19, 1.5)
+        line((3.5, 16), (6, 12.5), (8, 15), (10, 13))
+        line((14, 16), (16.5, 12.5), (18.5, 15), (20.5, 13))
+    elif name == "dupe_img":     # a picture over another
+        box(7, 3, 21, 15, 1.5)
+        line((3, 8), (3, 21), (17, 21))
+        line((8.5, 13), (12, 8.5), (15, 11.5), (17, 9.5), (19.5, 13))
     elif name == "filter":       # a funnel
         line((4, 5), (20, 5), (14, 12.5), (14, 19), (10, 17), (10, 12.5), (4, 5))
     elif name == "tick_all":     # two ticked boxes

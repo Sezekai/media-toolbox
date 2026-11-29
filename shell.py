@@ -935,6 +935,11 @@ class MainWindow(QMainWindow):
                 return True
         if event.type() == QEvent.KeyPress and self.isActiveWindow():
             return self._key(event)
+        if event.type() == QEvent.KeyRelease and event.key() == Qt.Key_Space and not event.isAutoRepeat() \
+                and self.isActiveWindow():
+            page = self.page()
+            if page is not None and hasattr(page, "space_release"):
+                page.space_release()
         if (event.type() == QEvent.MouseButtonPress and event.button() == Qt.BackButton
                 and isinstance(obj, QWidget) and obj.window() is self):
             page = self.page()  # the mouse's back button leaves Gallery for the view you came from
