@@ -5,3 +5,4 @@ pyinstaller
 truststore
 certifi
 numpy
+opencv-python-headless

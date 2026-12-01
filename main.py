@@ -188,6 +188,21 @@ def selftest(out_dir):
             good = res.returncode == 0
             ok &= good
             report.append(f"{tool}: {'OK' if good else 'FAILED'} ({exe})")
+        try:  # the colour matcher's picture lining-up (OpenCV) is packaged and works
+            import numpy as np
+            import color_match as cm
+            from PIL import Image
+            yy, xx = np.mgrid[0:300, 0:400]
+            base = ((np.sin(xx / 9.0) * np.cos(yy / 13.0) + 1) * 100 + (xx + yy) / 7).astype(np.uint8)
+            pic = Image.fromarray(np.dstack([base, base[::-1], base[:, ::-1]]))
+            warm = Image.fromarray((np.asarray(pic) * np.array([1.0, 0.9, 0.75])).astype(np.uint8))
+            _m, rep = cm.learn(warm, pic)
+            good = rep["method"] == "parts" and rep["after"] < rep["before"]
+            report.append(f"Colour matching: {'OK' if good else 'FAILED'} ({cm.short(rep)})")
+        except Exception as exc:
+            good = False
+            report.append(f"Colour matching: FAILED ({exc})")
+        ok &= good
         import net
         names = [n for n, _c in net.contexts()]
         good = "certifi" in names and ("Windows" in names or sys.platform != "win32")

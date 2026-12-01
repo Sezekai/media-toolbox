@@ -31,7 +31,8 @@ from pages_common import plural
 from widgets import Page, button, label, tool_row, toolbar
 
 ROLE = Qt.UserRole
-METHODS = [("auto", "Automatic"), ("parts", "Same picture: match its parts"), ("overall", "Overall colours only")]
+METHODS = [("auto", "Automatic"), ("global", "One change for the whole picture"),
+           ("overall", "Overall colours only")]
 SAVE_MODES = [("next", "next to the original, as “… (matched)”"), ("folder", "in a folder…"),
               ("replace", "in place of the original (it goes to the Recycle Bin)")]
 
@@ -52,7 +53,7 @@ class MatchColoursPage(Page):
         s = settings.load()
         self.target = None
         self.sources = []
-        self.luts = {}            # (source, target, method) -> (colour table, report)
+        self.models = {}          # (source, target, method) -> (colour model, report)
         self.previews = {}        # (source, target, method, strength) -> preview file
         self.current = None
         self._gen = 0
@@ -74,8 +75,12 @@ class MatchColoursPage(Page):
         for k, t in METHODS:
             self.method.addItem(t, k)
         self.method.setCurrentIndex(max(0, self.method.findData(s.get("colours_method", "auto"))))
-        self.method.setToolTip("Automatic lines the pictures up and matches the parts they share; when they don't "
-                               "line up it matches the overall colours.")
+        self.method.setToolTip(
+            "Automatic: lines the pictures up (even when one is cropped, resized, shifted or partly different), learns "
+            "the colour change from the parts they share, including parts that changed differently from the rest. "
+            "When nothing lines up, it matches the overall colours.\n"
+            "One change for the whole picture: the same, without the local differences.\n"
+            "Overall colours only: for different pictures; matches brightness and colour overall.")
         self.method.currentIndexChanged.connect(self._options_changed)
         row.addWidget(self.method)
         row.addWidget(label("Strength", "muted"))
@@ -285,16 +290,16 @@ class MatchColoursPage(Page):
         def work():
             try:
                 lk = (src, tgt, method)
-                if lk not in self.luts:
+                if lk not in self.models:
                     a, _al, _k = cm.open_picture(src)
                     b, _bl, _kk = cm.open_picture(tgt)
-                    self.luts[lk] = cm.learn(a, b, method)
-                lut, report = self.luts[lk]
+                    self.models[lk] = cm.learn(a, b, method)
+                model, report = self.models[lk]
                 from PIL import Image
                 import numpy as np
                 img, alpha, _keep = cm.open_picture(src)
                 img.thumbnail((1800, 1800), Image.LANCZOS)
-                out = Image.fromarray(cm.apply_lut(np.asarray(img), lut, strength / 100))
+                out = Image.fromarray(cm.apply(model, np.asarray(img), strength / 100))
                 dest = self.temp / f"{Path(src).stem} (after, preview {gen}).png"
                 out.save(dest)
                 result = (str(dest), report, None)
@@ -354,13 +359,18 @@ class MatchColoursPage(Page):
         tgt, _a, _k = cm.open_picture(target)
         for n, src in enumerate(sources):
             p = Path(src)
-            progress(n, len(sources), f"Matching {p.name}")
+            progress(n, len(sources), f"Opening {p.name}", overall=n / len(sources))
             try:
                 img, alpha, keep = cm.open_picture(src)
-                lut, report = self.luts.get((src, target, method)) or cm.learn(img, tgt, method)
+                if (src, target, method) not in self.models:
+                    progress(n, len(sources), f"Lining up {p.name}", overall=n / len(sources))
+                    self.models[(src, target, method)] = cm.learn(img, tgt, method)
+                model, report = self.models[(src, target, method)]
                 import numpy as np
                 from PIL import Image
-                out = Image.fromarray(cm.apply_lut(np.asarray(img), lut, strength))
+                out = Image.fromarray(cm.apply(model, np.asarray(img), strength, progress=lambda d, t, n=n, name=p.name:
+                                               progress(n, len(sources), f"Matching {name}",
+                                                        overall=(n + 0.9 * d / t) / len(sources))))
                 if mode == "replace":
                     tmp = p.with_name(f".{p.stem}.matched{p.suffix}")
                     cm.save(out, alpha, keep, tmp)
@@ -381,7 +391,7 @@ class MatchColoursPage(Page):
             except Exception as exc:
                 errors.append(f"{p.name}: {exc}")
                 log(f"Couldn't match {p.name}: {exc}")
-        progress(len(sources), len(sources), "Done")
+        progress(len(sources), len(sources), "Done", overall=1.0)
         return {"summary": f"{plural(len(saved), 'picture')} matched" + (f", {len(errors)} skipped" if errors else ""),
                 "saved": saved, "errors": errors,
                 "next": ("Show in Explorer", lambda s=saved: s and __import__("media_utils").show_in_explorer(s[0]))
