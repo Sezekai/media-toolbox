@@ -30,6 +30,7 @@ from cover_page import CoverPage
 from compare_page import ComparePage
 from image_compare_page import ImageComparePage
 from image_dupes_page import ImageDupesPage
+from color_match_page import MatchColoursPage
 from downloads_page import DownloadsPage
 from duplicates_page import DuplicatesPage
 from gif_page import GifPage
@@ -47,6 +48,7 @@ TOOLS = [
     ("compare", "Compare videos", "Compare", "compare", ComparePage),
     ("imgcmp", "Compare images", "Pictures", "compare_img", ImageComparePage),
     ("imgdup", "Duplicate images", "Pic dupes", "dupe_img", ImageDupesPage),
+    ("colours", "Match colours", "Colours", "match_colour", MatchColoursPage),
     ("webp", "WebP to JPG", "WebP", "image", WebpPage),
     ("zip", "Zip subfolders", "Zip", "zip", ZipPage),
     ("copy", "Copy folder structure", "Structure", "copy_folder", CopyPage),

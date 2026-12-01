@@ -193,6 +193,11 @@ def _draw(name, colour, size):
         box(7, 3, 21, 15, 1.5)
         line((3, 8), (3, 21), (17, 21))
         line((8.5, 13), (12, 8.5), (15, 11.5), (17, 9.5), (19.5, 13))
+    elif name == "match_colour": # two overlapping drops of colour with an arrow from one to the other
+        ring(8, 14, 5)
+        ring(16, 14, 5)
+        line((6, 5), (18, 5))
+        line((15, 2.5), (18, 5), (15, 7.5))
     elif name == "filter":       # a funnel
         line((4, 5), (20, 5), (14, 12.5), (14, 19), (10, 17), (10, 12.5), (4, 5))
     elif name == "tick_all":     # two ticked boxes
