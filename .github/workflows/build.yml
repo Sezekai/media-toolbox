@@ -57,11 +57,20 @@ jobs:
           --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;."
           main.py
 
+      - name: Fetch the Eraser's AI models for the self-test (not packaged)
+        shell: pwsh
+        run: |
+          $d = "$env:RUNNER_TEMP\mtroot\Models\eraser"
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          Invoke-WebRequest -Uri "https://huggingface.co/opencv/inpainting_lama/resolve/main/inpainting_lama_2025jan.onnx" -OutFile "$d\inpainting_lama_2025jan.onnx"
+          Invoke-WebRequest -Uri "https://huggingface.co/opencv/text_detection_ppocr/resolve/main/text_detection_en_ppocrv3_2023may.onnx" -OutFile "$d\text_detection_en_ppocrv3_2023may.onnx"
+
       - name: Self-test the packaged .exe
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
+          $env:MEDIATOOLBOX_ROOT = "$env:RUNNER_TEMP\mtroot"
           $p = Start-Process -FilePath dist\MediaToolbox.exe -ArgumentList "--selftest", "selftest" -Wait -PassThru
           Get-Content selftest\selftest.txt
           if ($p.ExitCode -ne 0) { throw "The self-test failed (exit code $($p.ExitCode))." }

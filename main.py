@@ -31,6 +31,8 @@ from compare_page import ComparePage
 from image_compare_page import ImageComparePage
 from image_dupes_page import ImageDupesPage
 from color_match_page import MatchColoursPage
+from border_crop_page import CropBordersPage
+from eraser_page import EraserPage
 from downloads_page import DownloadsPage
 from duplicates_page import DuplicatesPage
 from gif_page import GifPage
@@ -49,6 +51,8 @@ TOOLS = [
     ("imgcmp", "Compare images", "Pictures", "compare_img", ImageComparePage),
     ("imgdup", "Duplicate images", "Pic dupes", "dupe_img", ImageDupesPage),
     ("colours", "Match colours", "Colours", "match_colour", MatchColoursPage),
+    ("borders", "Crop borders", "Borders", "crop", CropBordersPage),
+    ("eraser", "Eraser", "Eraser", "eraser", EraserPage),
     ("webp", "WebP to JPG", "WebP", "image", WebpPage),
     ("zip", "Zip subfolders", "Zip", "zip", ZipPage),
     ("copy", "Copy folder structure", "Structure", "copy_folder", CopyPage),
@@ -202,6 +206,51 @@ def selftest(out_dir):
         except Exception as exc:
             good = False
             report.append(f"Colour matching: FAILED ({exc})")
+        ok &= good
+        try:  # Crop borders finds the art inside a page's border
+            import numpy as np
+            import border_crop as bc
+            from PIL import Image as _I
+            page = np.full((900, 700, 3), 245, np.uint8)
+            yy, xx = np.mgrid[0:600, 0:500]
+            page[150:750, 100:600] = np.dstack([(xx / 2) % 255, (yy / 3) % 255, (xx + yy) % 255]).astype(np.uint8)
+            page[800:815, 100:400] = 40                                    # a caption under it
+            boxes = bc.analyse(_I.fromarray(page)).boxes
+            good = len(boxes) == 1 and all(abs(a - b) <= 3 for a, b in zip(boxes[0], (100, 150, 600, 750)))
+            report.append(f"Crop borders: {'OK' if good else 'FAILED'} ({boxes})")
+        except Exception as exc:
+            good = False
+            report.append(f"Crop borders: FAILED ({exc})")
+        ok &= good
+        try:  # the Eraser's AI runtime is packaged; with the models present, filling in and finding text work
+            import numpy as np
+            import onnxruntime as ort
+            import cv2
+            import eraser as er
+            provs = ort.get_available_providers()
+            good = "CPUExecutionProvider" in provs and hasattr(cv2, "dnn_TextDetectionModel_DB")
+            note = f"runtime {ort.__version__}, {', '.join(p.replace('ExecutionProvider', '') for p in provs)}"
+            if good and not er.missing():
+                yy, xx = np.mgrid[0:300, 0:400]
+                pic = np.dstack([(xx * 0.6) % 255, (yy * 0.8) % 255, ((xx + yy) * 0.3) % 255]).astype(np.uint8)
+                spot = np.zeros(pic.shape[:2], bool)
+                spot[120:170, 150:250] = True
+                marked = pic.copy()
+                marked[spot] = 255
+                filled = er.fill(marked, spot)
+                good = float(np.abs(filled[spot].astype(int) - pic[spot]).mean()) < 60
+                note += f", filled in on the {er.device()}"
+                txt = np.full((200, 600, 3), 230, np.uint8)
+                cv2.putText(txt, "HELLO WORLD", (40, 120), cv2.FONT_HERSHEY_SIMPLEX, 2.2, (20, 20, 20), 5)
+                found = er.find_text(txt)
+                good &= bool(found[100:120, 60:500].any())
+                note += ", found text"
+            elif good:
+                note += " (models not downloaded here)"
+            report.append(f"Eraser: {'OK' if good else 'FAILED'} ({note})")
+        except Exception as exc:
+            good = False
+            report.append(f"Eraser: FAILED ({exc})")
         ok &= good
         import net
         names = [n for n, _c in net.contexts()]

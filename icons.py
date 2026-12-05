@@ -193,6 +193,13 @@ def _draw(name, colour, size):
         box(7, 3, 21, 15, 1.5)
         line((3, 8), (3, 21), (17, 21))
         line((8.5, 13), (12, 8.5), (15, 11.5), (17, 9.5), (19.5, 13))
+    elif name == "crop":         # two crop corners
+        line((6, 2), (6, 18), (22, 18))
+        line((2, 6), (18, 6), (18, 22))
+    elif name == "eraser":       # an eraser at an angle, with a line where it rubbed out
+        line((10, 20), (3.5, 13.5), (13, 4), (21, 12.5), (13.5, 20), (10, 20))
+        line((8.5, 9), (17, 17.5))
+        line((15, 21), (22, 21))
     elif name == "match_colour": # two overlapping drops of colour with an arrow from one to the other
         ring(8, 14, 5)
         ring(16, 14, 5)
