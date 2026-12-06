@@ -992,6 +992,9 @@ class MainWindow(QMainWindow):
             return True
         if ctrl and key == Qt.Key_F:
             return self._focus_filter()
+        if ctrl and key in (Qt.Key_Z, Qt.Key_Y) and not typing and page is not None and \
+                hasattr(page, "key_event") and page.key_event(key, mods):
+            return True       # the page has its own undo (the Eraser)
         if ctrl and key == Qt.Key_Z and not typing:
             self.undo_move()
             return True

@@ -294,6 +294,16 @@ class Pane(QFrame):
         self.canvas = Canvas(viewer)
         v.addWidget(self.canvas, 1)
 
+    def set_badge(self, text):
+        """Replace the badges with one (or none)."""
+        while self.badges.count():
+            w = self.badges.takeAt(0).widget()
+            if w:
+                w.hide()
+                w.deleteLater()
+        if text:
+            self.badges.addWidget(tag(text, "acc"))
+
     def set_info(self, number, i, best=False, note=""):
         self.num.setText(str(number))
         self.name.setText(i["name"])
@@ -301,9 +311,10 @@ class Pane(QFrame):
         while self.badges.count():
             w = self.badges.takeAt(0).widget()
             if w:
+                w.hide()
                 w.deleteLater()
         if best:
-            self.badges.addWidget(tag("Best", "acc"))
+            self.badges.addWidget(tag(best if isinstance(best, str) else "Best", "acc"))
         if note:
             self.badges.addWidget(tag(note, "plain"))
         self.details.setText("\n".join(describe(i)))
@@ -315,11 +326,23 @@ class Viewer(QWidget):
     """The whole comparison: a mode bar, the panes, and keys. set_items([info, ...]) shows a set of pictures."""
     current_changed = Signal(int)    # the picture shown in Hold / Sequence (or the Split right side)
     clicked = Signal(int)
+    mode_changed = Signal(str)
+
+    LAYOUTS = [("auto", "Auto"), ("row", "In a row"), ("column", "In a column"), ("grid", "Grid")]
 
     MODES = [("hold", "Hold", "Q"), ("split", "Split", "W"), ("side", "Side by side", "E"), ("seq", "Sequence", "R")]
 
-    def __init__(self, extra_head=None):
+    def __init__(self, extra_head=None, settings_key=None):
         super().__init__()
+        self.settings_key = settings_key   # remembers the side-by-side layout under this name
+        saved = {}
+        if settings_key:
+            import settings
+            saved = settings.load().get(f"{settings_key}_layout", {}) or {}
+        self.layout_mode = saved.get("mode", "auto")
+        self.grid_cols = int(saved.get("cols", 2))
+        self.grid_rows = int(saved.get("rows", 2))
+        self.grid_by = saved.get("by", "cols")    # which of the two you set; the other follows
         self.state = ViewState()
         self.mode = "side"
         self.actual = False
@@ -359,10 +382,43 @@ class Viewer(QWidget):
         one.clicked.connect(self.actual_size)
         for w in (zout, self.zlab, zin, fit, one):
             bh.addWidget(w)
+        # Hold / Split: swap the two sides
+        self.swap_btn = button("Swap", "ghost", tip="Swap the reference and the other picture (X)")
+        self.swap_btn.clicked.connect(self.swap)
+        bh.addWidget(self.swap_btn)
+        # Side by side: how the pictures are laid out
+        from PySide6.QtWidgets import QComboBox, QSpinBox
+        self.layout_box = QWidget()
+        lb = QHBoxLayout(self.layout_box)
+        lb.setContentsMargins(6, 0, 0, 0)
+        lb.setSpacing(4)
+        lb.addWidget(label("Layout", "caption"))
+        self.layout_combo = QComboBox()
+        for k, t in self.LAYOUTS:
+            self.layout_combo.addItem(t, k)
+        self.layout_combo.setCurrentIndex(max(0, self.layout_combo.findData(self.layout_mode)))
+        self.layout_combo.setToolTip("Auto picks the arrangement that shows the pictures biggest")
+        self.layout_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.layout_combo.currentIndexChanged.connect(lambda _i: self.set_layout(self.layout_combo.currentData()))
+        lb.addWidget(self.layout_combo)
+        self.cols_spin = QSpinBox()
+        self.cols_spin.setRange(1, 20)
+        self.cols_spin.setPrefix("Columns ")
+        self.rows_spin = QSpinBox()
+        self.rows_spin.setRange(1, 20)
+        self.rows_spin.setPrefix("Rows ")
+        self.cols_spin.valueChanged.connect(lambda v: self._grid_set("cols", v))
+        self.rows_spin.valueChanged.connect(lambda v: self._grid_set("rows", v))
+        lb.addWidget(self.cols_spin)
+        lb.addWidget(self.rows_spin)
+        bh.addWidget(self.layout_box)
         self.pick = label("", "caption")
+        self.pick.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         bh.addWidget(self.pick, 1)
         self.hint = label("", "caption")
-        bh.addWidget(self.hint)
+        self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        bh.addWidget(self.hint, 2)
         v.addWidget(self.bar)
         self.area = QWidget()
         self.grid = QGridLayout(self.area)
@@ -376,7 +432,8 @@ class Viewer(QWidget):
         self.heads_hidden = False
 
     # ----- what to show -----
-    def set_items(self, infos, best=None, notes=None, keep_view=False):
+    def set_items(self, infos, best=None, notes=None, keep_view=False, pair=None):
+        """pair: (reference, other) indexes to show in Hold and Split (and other for Sequence)."""
         self.infos = list(infos)
         self.best = best_index(self.infos) if best is None else best
         self.notes = notes or {}
@@ -386,10 +443,38 @@ class Viewer(QWidget):
             # the reference is the best; the other side starts on the next one
             self.ref = self.best
             self.current = next((k for k in range(len(self.infos)) if k != self.best), self.best)
+        if pair is not None and len(self.infos) > 0:
+            self.ref = min(max(pair[0], 0), len(self.infos) - 1)
+            self.current = min(max(pair[1], 0), len(self.infos) - 1)
         if not keep_view:
             self.state = ViewState()
             self.actual = False
         self.rebuild()
+
+    def set_pair(self, ref=None, current=None):
+        """Choose the reference (Hold's held picture, Split's left) and/or the other picture."""
+        n = len(self.infos)
+        if not n:
+            return
+        if ref is not None and 0 <= ref < n:
+            if ref == self.current:
+                self.current = self.ref
+            self.ref = ref
+        if current is not None and 0 <= current < n:
+            if current == self.ref and n > 1:
+                self.ref = self.current
+            self.current = current
+        if self.mode != "side":
+            self._show_single()
+        self._labels()
+
+    def swap(self):
+        if len(self.infos) > 1 and self.mode in ("hold", "split"):
+            self.ref, self.current = self.current, self.ref
+            self._show_single()
+            self._labels()
+            return True
+        return False
 
     def set_empty(self, text):
         self.infos = []
@@ -428,6 +513,7 @@ class Viewer(QWidget):
         for p in self.panes:
             p.head.setVisible(not self.heads_hidden)
         self._labels()
+        self._layout_controls()
 
     def _fill(self, pane, k):
         pane.set_info(k + 1, self.infos[k], k == self.best, self.notes.get(k, ""))
@@ -447,44 +533,115 @@ class Viewer(QWidget):
                 self.current = cur
             pane.canvas.images = [load_image(self.infos[ref]["path"]), load_image(self.infos[cur]["path"])]
             self._fill(pane, cur)
+            if self.mode == "hold" and self.best == ref and ref != cur:
+                pane.set_badge("The held one is best")
             if self.mode == "split":
                 pane.name.setText(f"{self.infos[ref]['name']}  |  {self.infos[cur]['name']}")
                 pane.details.setText(f"Left ({ref + 1}): " + "  ".join(describe(self.infos[ref])[:1]) +
                                      f"\nRight ({cur + 1}): " + "  ".join(describe(self.infos[cur])[:1]))
                 pane.num.setText(f"{ref + 1}|{cur + 1}")
+                side = "Left is best" if self.best == ref else "Right is best" if self.best == cur else ""
+                pane.set_badge(side)
         else:
             pane.canvas.images = [load_image(self.infos[cur]["path"])]
             self._fill(pane, cur)
         pane.canvas.update()
         self.current_changed.emit(cur)
 
+    def grid_shape(self, n=None):
+        """(columns, rows) for n pictures side by side with the chosen layout (None for Auto)."""
+        n = len(self.infos) if n is None else n
+        if n <= 0:
+            return 1, 1
+        if self.layout_mode == "row":
+            return n, 1
+        if self.layout_mode == "column":
+            return 1, n
+        if self.layout_mode == "grid":
+            if self.grid_by == "rows":
+                rows = max(1, min(self.grid_rows, n))
+                return math.ceil(n / rows), rows
+            cols = max(1, min(self.grid_cols, n))
+            return cols, math.ceil(n / cols)
+        return None
+
     def _arrange(self):
         n = len(self.panes)
         if not n:
             return
-        W, H = max(1, self.area.width()), max(1, self.area.height())
-        ratio = sum((i.get("width") or 4) / max(1, i.get("height") or 3) for i in self.infos) / n
-        head = 0 if self.heads_hidden else 56
-        best_cols, best_area = 1, -1
-        for cols in range(1, n + 1):
-            rows = math.ceil(n / cols)
-            cw, ch = W / cols, H / rows - head
-            if ch <= 0:
-                continue
-            vw = min(cw, ch * ratio)
-            if vw * vw / ratio > best_area:
-                best_cols, best_area = cols, vw * vw / ratio
+        shape = self.grid_shape(n)
+        if shape:
+            best_cols = shape[0]
+        else:
+            W, H = max(1, self.area.width()), max(1, self.area.height())
+            ratio = sum((i.get("width") or 4) / max(1, i.get("height") or 3) for i in self.infos) / n
+            head = 0 if self.heads_hidden else 56
+            best_cols, best_area = 1, -1
+            for cols in range(1, n + 1):
+                rows = math.ceil(n / cols)
+                cw, ch = W / cols, H / rows - head
+                if ch <= 0:
+                    continue
+                vw = min(cw, ch * ratio)
+                if vw * vw / ratio > best_area:
+                    best_cols, best_area = cols, vw * vw / ratio
         for k, p in enumerate(self.panes):
             self.grid.addWidget(p, k // best_cols, k % best_cols)
-        for c in range(n + 1):
+        for c in range(max(n, self.grid.columnCount()) + 1):
             self.grid.setColumnStretch(c, 1 if c < best_cols else 0)
         rows = math.ceil(n / best_cols)
-        for r in range(n + 1):
+        for r in range(max(n, self.grid.rowCount()) + 1):
             self.grid.setRowStretch(r, 1 if r < rows else 0)
+        self._layout_controls()
+
+    def set_layout(self, mode):
+        self.layout_mode = mode
+        self.layout_combo.blockSignals(True)
+        self.layout_combo.setCurrentIndex(max(0, self.layout_combo.findData(mode)))
+        self.layout_combo.blockSignals(False)
+        self._save_layout()
+        if self.mode == "side":
+            self.rebuild()
+        self._layout_controls()
+
+    def _grid_set(self, which, v):
+        if getattr(self, "_syncing", False):
+            return
+        self.grid_by = which
+        if which == "cols":
+            self.grid_cols = v
+        else:
+            self.grid_rows = v
+        self._save_layout()
+        if self.mode == "side":
+            self.rebuild()
+        self._layout_controls()
+
+    def _layout_controls(self):
+        """Show the layout controls in Side by side, with the grid's other count following the one you set."""
+        side = self.mode == "side"
+        self.layout_box.setVisible(side)
+        self.hint.setVisible(not side)
+        self.swap_btn.setVisible(self.mode in ("hold", "split") and len(self.infos) > 1)
+        grid = self.layout_mode == "grid"
+        self.cols_spin.setVisible(grid)
+        self.rows_spin.setVisible(grid)
+        if grid:
+            cols, rows = self.grid_shape()
+            self._syncing = True
+            self.cols_spin.setValue(cols)
+            self.rows_spin.setValue(rows)
+            self._syncing = False
+
+    def _save_layout(self):
+        if self.settings_key:
+            import settings
+            settings.save({f"{self.settings_key}_layout": {"mode": self.layout_mode, "cols": self.grid_cols,
+                                                           "rows": self.grid_rows, "by": self.grid_by}})
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.mode == "side":
+        if self.mode == "side" and self.layout_mode == "auto":
             QTimer.singleShot(0, self._arrange)
 
     def _labels(self):
@@ -492,8 +649,8 @@ class Viewer(QWidget):
         self.zlab.setText(f"{z * 100:.0f}% of real size" if self.actual else
                           ("fitted" if abs(z - 1) < 1e-3 else f"{z:.2f}× fitted"))
         n = len(self.infos)
-        hints = {"hold": "Hold the mouse or Space to see the reference",
-                 "split": "Drag the seam · ← → change the right side · ↑ ↓ the left",
+        hints = {"hold": "Hold the mouse or Space to see the reference · X swaps",
+                 "split": "Drag the seam · ← → change the right side · ↑ ↓ the left · X swaps",
                  "side": "Wheel zooms all (Ctrl: one) · drag pans all (Ctrl: one)",
                  "seq": "← → step through, keeping the zoom"}
         self.hint.setText(hints.get(self.mode, ""))
@@ -511,6 +668,7 @@ class Viewer(QWidget):
         self.mode = mode
         self.modes.set_value(mode)
         self.rebuild()
+        self.mode_changed.emit(mode)
 
     def step(self, delta):
         """Sequence/Hold/Split: the next or previous picture. Returns False when there's nothing to step."""
@@ -626,10 +784,12 @@ class Viewer(QWidget):
         if key == Qt.Key_Minus:
             self.zoom_at(0.8, None, None)
             return True
+        if key == Qt.Key_X and not mods & Qt.ControlModifier and self.mode in ("hold", "split"):
+            return self.swap()
         if key == Qt.Key_0:
             return self.fit()
         if key == Qt.Key_1:
             return self.actual_size()
-        if key in (Qt.Key_Left, Qt.Key_Right) and self.mode != "side":
+        if key in (Qt.Key_Left, Qt.Key_Right) and self.mode != "side" and not mods & Qt.ControlModifier:
             return self.step(-1 if key == Qt.Key_Left else 1)
         return False

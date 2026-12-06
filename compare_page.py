@@ -1156,7 +1156,7 @@ class ComparePage(Page):
         if key == Qt.Key_C:
             self.combine.setChecked(not self.combine.isChecked())
             return True
-        if key == Qt.Key_Z:
+        if key == Qt.Key_Z and not ctrl:
             return self.fit()
         return False
 
