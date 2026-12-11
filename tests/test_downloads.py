@@ -47,10 +47,25 @@ def test_pictures_of_one_tweet_count_once():
     assert not rule.see(L("S", 103, num="3"))
 
 
-def test_five_known_tweets_in_a_row_stop_without_markers():
-    rule = ge.StopRule()
-    results = [rule.see(L("S", t)) for t in (90, 89, 88, 87, 86)]
-    assert results == [False, False, False, False, True]
+def test_a_few_tweets_you_have_side_by_side_do_not_stop_the_run():
+    # a set of older posts bookmarked together, some already downloaded: the run carries on past them
+    # (an earlier rule stopped after five, and missed the new bookmarks below)
+    rule = ge.StopRule(markers=["300", "299"])
+    seen = [rule.see(L(k, t)) for k, t in (("N", 210), ("S", 150), ("S", 151), ("S", 152), ("S", 153), ("S", 154),
+                                            ("S", 155), ("N", 160), ("S", 161), ("N", 205))]
+    assert not any(seen)
+    assert not rule.see(L("S", 300)) and rule.see(L("S", 299))      # the top of the last download: stop
+
+
+def test_a_long_list_of_files_goes_in_a_settings_file(places, tmp_path):
+    src = {"kind": "bookmarks", "urls": [gs.BOOKMARKS_URL], "options": {"folder": "D:/x", "videos": False}}
+    ids = ", ".join(str(1800000000000000000 + i) for i in range(16262))
+    cmd = ge.build_command("gallery-dl.exe", src, "h.sqlite3", "download", str(tmp_path), keep_filter=f"tweet_id in {{{ids}}}")
+    assert "--filter" not in cmd
+    import json
+    conf = json.loads(Path(cmd[cmd.index("-c") + 1]).read_text(encoding="utf-8"))
+    assert "1800000000000016261" in conf["file-filter"] and "'photo'" in conf["file-filter"]
+    assert len(subprocess.list2cmdline(cmd)) < 4000     # far under Windows' 32,767
 
 
 def test_command_for_a_bookmarks_scan(places):
@@ -224,6 +239,50 @@ def test_bookmarks_run_end_to_end(places, tmp_path, monkeypatch):
         assert "last download" in rep.stop_reason
     finally:
         server.shutdown()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a wrapper script in place of gallery-dl.exe")
+def test_check_everything_with_many_new_files(places, tmp_path, monkeypatch):
+    pytest.importorskip("gallery_dl")
+    www, mods, dl, sorted_ = tmp_path / "www", tmp_path / "mods", tmp_path / "dl", tmp_path / "sorted" / "art"
+    for d in (www, mods, dl, sorted_):
+        d.mkdir(parents=True)
+    (mods / "faketw.py").write_text(FAKE)
+    (tmp_path / "conf.json").write_text('{"extractor": {"module-sources": ["%s"]}}' % mods)
+    wrapper = tmp_path / "gdl"
+    wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} -m gallery_dl -c {tmp_path / 'conf.json'} \"$@\"\n")
+    wrapper.chmod(0o755)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(www)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("FAKE_BASE", f"http://127.0.0.1:{server.server_port}/")
+    monkeypatch.setenv("FAKE_TW", str(tmp_path / "tw.txt"))
+    settings.save({"gdl_exe": str(wrapper)})
+    monkeypatch.setattr(ge, "FILTER_INLINE", 100)     # make even this list go through the settings file
+    tweets = range(1800000000000000500, 1800000000000000000, -1)          # 500 bookmarks
+    items = [f"{t}:1:f{t}_1.jpg" for t in tweets]
+    for it in items:
+        (www / it.split(":")[2]).write_text("x")
+    (tmp_path / "tw.txt").write_text(" ".join(items))
+    for t in list(tweets)[50:]:          # downloaded before the app and sorted away: 450 of them
+        (sorted_ / f"f{t}_1.jpg").write_text("old")
+    asked = []
+
+    def confirm(count, full, has_folders, can_check):
+        asked.append((count, full, has_folders))
+        return ("folders", [str(sorted_.parent)])
+
+    src = {"id": "main", "kind": "bookmarks", "urls": [gs.BOOKMARKS_URL], "options": {"folder": str(dl)}}
+    lines = []
+    try:
+        rep = ge.run(src, gs.history_file(src), {"bookmarks": True, "full": True, "confirm": confirm}, lines.append,
+                     lambda *a, **k: None, _Events())
+    finally:
+        server.shutdown()
+    assert asked == [(500, True, False)]                 # asked once: 50 left after checking the folders
+    assert rep.have == 450 and len(rep.done) == 50
+    assert sorted(p.name for p in dl.iterdir()) == sorted(f"f{t}_1.jpg" for t in list(tweets)[:50])
+    text = "\n".join(lines)
+    assert "450 of the new files are already in your folders" in text and "-c " in text
 
 
 def test_started_programs_unpack_for_themselves():

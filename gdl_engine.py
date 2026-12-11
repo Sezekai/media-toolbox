@@ -18,9 +18,17 @@ one history.
 Stop point for bookmarks (newest first, so everything new is at the top):
 - files you kept from last time (the files in the folder on the very first run), or
 - two tweets in a row that you already have, where one of them was at the top of the last run, or
-- five different tweets in a row that you already have, or
 - N files in a row already in the history (50 unless changed): the safety net.
-A bookmark you add again jumps to the top on its own, so it never stops the run early."""
+A few tweets you already have next to each other don't stop it: you may bookmark again something you have, or a
+set of older posts of which you have some. (An earlier version stopped after five such tweets, and missed new
+bookmarks below them.)
+
+When the scan finds a lot of new files (more than 300), the app asks before downloading: either the stop point
+was lost, or (with Check everything) the history doesn't know about files you downloaded before you used the app.
+Folders that also count as downloaded (the collection check) catch those by name.
+
+A long list of files to download is passed to gallery-dl in a small settings file rather than on the command
+line, which Windows limits to 32,767 characters."""
 import json
 import os
 import re
@@ -197,6 +205,17 @@ def site_of(url):
     return "twitter" if host in TWITTER_HOSTS else host
 
 
+FILTER_INLINE = 2000
+
+
+def _filter_file(expr, temp):
+    folder = Path(temp) if temp else Path(paths.place("temp"))
+    folder.mkdir(parents=True, exist_ok=True)
+    f = folder / f"filter-{os.getpid()}-{int(time.time() * 1000)}.json"
+    f.write_text(json.dumps({"file-filter": expr}), encoding="utf-8")
+    return f
+
+
 def _media_filter(o, twitter):
     """A gallery-dl --filter for the kinds of file wanted, or None for everything."""
     if o["photos"] and o["videos"] and o["gifs"]:
@@ -278,7 +297,14 @@ def build_command(exe, src, history, mode, temp, keep_filter=None):
     # files kinds, plus (when downloading) exactly the files the scan found
     filters = [f for f in (_media_filter(o, twitter), keep_filter) if f]
     if filters:
-        cmd += ["--filter", " and ".join(f"({f})" for f in filters)]
+        expr = " and ".join(f"({f})" for f in filters)
+        if len(expr) <= FILTER_INLINE:
+            cmd += ["--filter", expr]
+        else:
+            # a long list of tweets doesn't fit on a Windows command line (32,767 characters at most): the same
+            # setting (--filter is gallery-dl's top-level "file-filter") goes in a small settings file instead,
+            # which gallery-dl reads even when your own config is ignored
+            cmd += ["-c", str(_filter_file(expr, temp))]
     # extras
     if o["metadata"]:
         cmd += ["--write-metadata"]
@@ -431,13 +457,15 @@ class StopRule:
         known = line.kind == "S" or line.tweet in self.markers
         marker = line.tweet in self.markers
         self.known_run = self.known_run + 1 if known else 0
-        stop = (known and self.prev_known and (marker or self.prev_marker)) or self.known_run >= 5
+        # only where the last download started counts as the stop point: a few bookmarks you already have
+        # side by side (bookmarked again, or a set of older posts) aren't. The safety net is "Stop after"
+        # (50 files in a row already downloaded).
+        stop = known and self.prev_known and (marker or self.prev_marker)
         self.prev_tweet = line.tweet
         self.prev_known = known
         self.prev_marker = marker
         if stop:
-            self.reason = ("reached the top of the last download" if marker or self.prev_marker else
-                           "reached tweets you already have")
+            self.reason = "reached the top of the last download"
         return bool(stop)
 
 
@@ -575,22 +603,26 @@ def run(src, history, ctx, log, progress, events):
         f"{len(rep.new):,} new; {rep.stop_reason}.")
 
     # 2. files you already have in your folders: remember them instead of downloading
-    if rep.new and twitter and o["history"] and history and o["skip_folders"]:
-        have = index_names(o["skip_folders"], progress, log)
+    def check_folders(folders):
+        have = index_names(folders, progress, log)
         keep, known = [], []
         for line in rep.new:
             if line.name.lower() in have and line.key:
                 known.append(line.key)
+                log(f"Already in your folders, remembered instead of downloading: {line.name}")
             else:
                 keep.append(line)
-        for line in rep.new:
-            if line.name.lower() in have and line.key:
-                log(f"Already in your folders, remembered instead of downloading: {line.name}")
         if known:
             history_add(history, known)
-            rep.have = len(known)
+            rep.have += len(known)
             log(f"{len(known):,} of the new files are already in your folders. They're remembered and skipped.")
+        else:
+            log("None of the new files are in those folders.")
         rep.new = keep
+
+    can_check = bool(rep.new and twitter and o["history"] and history)
+    if can_check and o["skip_folders"]:
+        check_folders(o["skip_folders"])
 
     if not rep.new:
         log("Nothing new to download.")
@@ -598,10 +630,21 @@ def run(src, history, ctx, log, progress, events):
 
     # 3. many more than usual? (for example a first run without a stop point)
     confirm = ctx.get("confirm")
-    if confirm and ctx.get("bookmarks") and len(rep.new) > 300 and not full:
+    if confirm and ctx.get("bookmarks") and len(rep.new) > 300:
         log(f"{len(rep.new):,} new files is more than usual: asking what to do.")
-        answer = confirm(len(rep.new))
-        log({"all": "You chose to download them all.", "mark": "You chose to remember them without downloading."}
+        answer = confirm(len(rep.new), full, bool(o["skip_folders"]), can_check)
+        while isinstance(answer, (list, tuple)) and answer and answer[0] == "folders":
+            log("You chose to check your folders first: " + "; ".join(answer[1]))
+            check_folders(list(answer[1]))
+            if len(rep.new) <= 300:
+                answer = "all"
+                break
+            log(f"Still {len(rep.new):,} new files: asking again.")
+            answer = confirm(len(rep.new), full, True, can_check)
+        if not rep.new:
+            log("Nothing new to download.")
+            return rep
+        log({"all": f"Downloading all {len(rep.new):,}.", "mark": "You chose to remember them without downloading."}
             .get(answer, "You chose to stop."))
         if answer == "mark":
             history_add(history, [n.key for n in rep.new if n.key])

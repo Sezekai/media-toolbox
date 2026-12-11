@@ -92,8 +92,9 @@ class DownloadsPage(Page):
         self.save_new_btn.clicked.connect(self.save_as_new)
         self.revert_btn = button("Undo changes", "ghost")
         self.revert_btn.clicked.connect(self.revert)
-        self.full_btn = button("Check everything", tip="Look through the whole page instead of stopping at what "
-                               "you already have. Anything in the history is still skipped.")
+        self.full_btn = button("Check everything", tip="Look further back than the last stop point (for bookmarks "
+                               "an earlier run missed), or through the whole page. Anything in the history is "
+                               "still skipped.")
         self.full_btn.clicked.connect(lambda: self.run(full=True))
         self.go_btn = button("Download new", "primary", icons.icon("download", theme.ON_ACCENT, 16))
         self.go_btn.clicked.connect(lambda: self.run())
@@ -947,6 +948,18 @@ class DownloadsPage(Page):
             if not ge.options(src)["folder"]:
                 dialogs.info("Choose a folder first", f"Choose where {gs.title(src)} downloads go.", icon_name="folder")
                 return
+        if full is True and any(src.get("kind") == "bookmarks" for src in sources):
+            limit = int(ge.options(sources[0])["stop_after"] or 0)
+            answer = dialogs.choose(
+                "How far back?",
+                "Look further back goes past where the last download started and carries on until "
+                f"{limit or 50} files in a row are ones you already have. That finds bookmarks an earlier run "
+                "missed, without going through years of them. Every bookmark goes through all of them; anything "
+                "not in the download history counts as new.",
+                [("all", "Every bookmark", "secondary"), ("deeper", "Look further back", "primary")])
+            if answer is None:
+                return
+            full = "deeper" if answer == "deeper" else True
         title = ("both bookmark accounts" if self.sid == BOTH else gs.title(sources[0]))
         self.files.clear()
         self._files_hint()
@@ -955,7 +968,8 @@ class DownloadsPage(Page):
         self.stage.setText("Waiting to start…")
         self.counts.setText("")
         self.bar.setValue(0)
-        jt = f"Downloading {title}" if not full else f"Checking all of {title}"
+        jt = (f"Checking all of {title}" if full is True else f"Looking further back in {title}" if full == "deeper"
+              else f"Downloading {title}")
         job = jobs.Job(jt, gdl_log.recorded(jt, self._job), sources, full,
                        short="Downloading", own_log=True, done=self._finished,
                        failed=self._failed)
@@ -985,8 +999,11 @@ class DownloadsPage(Page):
             if bookmarks:
                 self._account(src, log, progress, wait=n > 0)
             o = ge.options(src)
-            ctx = {"full": full, "bookmarks": bookmarks, "confirm": self._confirm_many}
-            if bookmarks:
+            ctx = {"full": full is True, "bookmarks": bookmarks, "confirm": self._confirm_many}
+            if bookmarks and full == "deeper":
+                log(f"{name}: looking further back: past the last stop point, until "
+                    f"{int(o['stop_after'] or 0) or 'the end'} files in a row are already downloaded.")
+            elif bookmarks:
                 ctx["markers"] = src.get("markers") or []
                 if not ctx["markers"]:
                     ctx["seeds"] = gs.seeds_from_folder(o["folder"])
@@ -1093,12 +1110,55 @@ class DownloadsPage(Page):
                                "download carries on by itself once you have.")
         self.switch_banner.show()
 
-    def _confirm_many(self, count):
-        return self._ask_main(lambda: dialogs.choose(
-            f"{count:,} new files found",
-            "That's far more than usual, so the stop point may have been lost (for example, the tweets it stops at "
-            "were un-bookmarked). Download them all, or remember them as already downloaded without downloading?",
-            [("mark", "Remember without downloading", "secondary"), ("all", f"Download all {count:,}", "primary")]))
+    def _confirm_many(self, count, full=False, has_folders=False, can_check=True):
+        def ask():
+            if full:
+                why = ("Check everything looks through all your bookmarks. The download history only knows what this "
+                       "app has downloaded, so anything you downloaded before (with gallery-dl on its own, or "
+                       "by hand) counts as new.")
+            else:
+                why = ("That's far more than usual, so the stop point may have been lost (for example, the tweets it "
+                       "stops at were un-bookmarked).")
+            tip = ("" if not can_check else
+                   " Check my folders first skips anything already in the folders you sort downloads into (matched by "
+                   "file name, subfolders included) and remembers those folders." if not has_folders else
+                   " Your folders were already checked; add more if some files are kept elsewhere.")
+            opts = [("mark", "Remember without downloading", "secondary")]
+            if can_check:
+                opts.insert(0, ("folders", "Check my folders first…", "secondary"))
+            opts.append(("all", f"Download all {count:,}", "primary"))
+            answer = dialogs.choose(f"{count:,} new files found", why + tip, opts)
+            if answer != "folders":
+                return answer
+            folders = []
+            while True:
+                chosen = QFileDialog.getExistingDirectory(
+                    self, "A folder you keep downloads in (subfolders are included)" if not folders else
+                    "Another folder? (Cancel when done)", folders[-1] if folders else "")
+                if not chosen:
+                    break
+                if str(Path(chosen)) not in folders:
+                    folders.append(str(Path(chosen)))
+            if not folders:
+                return ask()
+            self._remember_skip_folders(folders)
+            return ("folders", folders)
+        return self._ask_main(ask)
+
+    def _remember_skip_folders(self, folders):
+        """Add folders to "Also skip files already in", for both bookmark accounts."""
+        data = gs.load()
+        for key, _n in gs.ACCOUNTS:
+            opts = data["accounts"][key].setdefault("options", {})
+            have = list(opts.get("skip_folders", []))
+            opts["skip_folders"] = have + [f for f in folders if f not in have]
+        gs.save(data)
+        if self.current is not None and self.current.get("kind") == "bookmarks":
+            have = list(self.current.setdefault("options", {}).get("skip_folders", []))
+            self.current["options"]["skip_folders"] = have + [f for f in folders if f not in have]
+            self.skip_list.clear()
+            for f in self.current["options"]["skip_folders"]:
+                self.skip_list.addItem(f)
 
     def _ask_main(self, fn):
         """Ask a question on the UI thread from the download's thread, and wait for the answer."""
