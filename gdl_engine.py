@@ -15,17 +15,18 @@ picture number ("twitter<tweet id>_<num>"), never by file name or folder, so mov
 makes them download again, and a retweet of something you have is skipped too. Both bookmark accounts share
 one history.
 
-Stop point for bookmarks (newest first, so everything new is at the top):
-- files you kept from last time (the files in the folder on the very first run), or
-- two tweets in a row that you already have, where one of them was at the top of the last run, or
-- N files in a row already in the history (50 unless changed): the safety net.
-A few tweets you already have next to each other don't stop it: you may bookmark again something you have, or a
-set of older posts of which you have some. (An earlier version stopped after five such tweets, and missed new
-bookmarks below them.)
+What you already have (gdl_known): a file counts as downloaded when the history knows it, or a file of that name
+is in the download folder or in one of your folders ("Also skip files already in", subfolders included). Files
+found in folders are added to the history when a scan meets them, so they stay known after they're moved.
 
-When the scan finds a lot of new files (more than 300), the app asks before downloading: either the stop point
-was lost, or (with Check everything) the history doesn't know about files you downloaded before you used the app.
-Folders that also count as downloaded (the collection check) catch those by name.
+Stop point (Twitter: bookmarks, profiles): the scan stops after N tweets in a row that you already have (50
+unless changed; a tweet with four pictures counts once). New bookmarks are always at the top, and below them is
+what the last run downloaded, so this lands just past the last run, whatever you bookmarked, re-bookmarked or
+removed in between. Other sites: N files in a row already in the history (gallery-dl's own -A).
+
+When the scan finds a lot of new files (more than 300), the app asks before downloading: the history and your
+folders may not cover what you downloaded before using the app. It can check more folders first. The
+Bookmarks list scans everything and shows what you have (green) and don't (red), to mark or download from.
 
 A long list of files to download is passed to gallery-dl in a small settings file rather than on the command
 line, which Windows limits to 32,767 characters."""
@@ -58,7 +59,6 @@ TWITTER_KEY = "{tweet_id}_{num}"       # history key for Twitter, the same for a
 TWITTER_HOSTS = ("twitter.com", "x.com", "mobile.twitter.com", "fxtwitter.com", "vxtwitter.com")
 LOG_RE = re.compile(r"^\[([\w.\-]+)\]\[(\w+)\]\s?(.*)$")
 WAIT_RE = re.compile(r"Waiting until (\d{1,2}:\d{2}:\d{2})")
-MARKERS_KEPT = 3                       # tweets remembered from the top of each bookmarks run
 
 
 class GdlError(RuntimeError):
@@ -433,61 +433,6 @@ class Runner:
 
 
 # ----- the stop point for bookmarks -----
-class StopRule:
-    """Decides when a bookmarks scan has reached what you already have (see the module notes)."""
-
-    def __init__(self, seeds=(), markers=()):
-        self.seeds = {s.lower() for s in seeds}
-        self.markers = {str(m) for m in markers}
-        self.prev_known = None   # the last different tweet seen, when it was one you already have
-        self.prev_tweet = None
-        self.prev_marker = False
-        self.known_run = 0       # different tweets in a row you already have
-        self.reason = ""
-        self.seed_line = None
-
-    def see(self, line):
-        """True when the scan should stop at this file."""
-        if line.name.lower() in self.seeds:
-            self.reason = f"reached {line.name}, kept from last time"
-            self.seed_line = line
-            return True
-        if not line.tweet or line.tweet == self.prev_tweet:
-            return False
-        known = line.kind == "S" or line.tweet in self.markers
-        marker = line.tweet in self.markers
-        self.known_run = self.known_run + 1 if known else 0
-        # only where the last download started counts as the stop point: a few bookmarks you already have
-        # side by side (bookmarked again, or a set of older posts) aren't. The safety net is "Stop after"
-        # (50 files in a row already downloaded).
-        stop = known and self.prev_known and (marker or self.prev_marker)
-        self.prev_tweet = line.tweet
-        self.prev_known = known
-        self.prev_marker = marker
-        if stop:
-            self.reason = "reached the top of the last download"
-        return bool(stop)
-
-
-# ----- the collection check: files you already have somewhere -----
-def index_names(folders, progress, log):
-    """Lower-case file names in these folders and their subfolders."""
-    names = set()
-    count = 0
-    for folder in folders:
-        if not Path(folder).is_dir():
-            log(f"Skipping a folder that isn't there: {folder}")
-            continue
-        for dirpath, _dirs, files in os.walk(folder):
-            for f in files:
-                names.add(f.lower())
-            count += len(files)
-            if count % 500 < len(files):
-                progress(0, 0, f"Looking through your folders: {count:,} files so far", eta=False)
-    log(f"Looked through {count:,} files in {len(folders)} folder(s).")
-    return names
-
-
 # ----- one whole run -----
 class Report:
     """What a run did, for the page and the history."""
@@ -500,14 +445,23 @@ class Report:
         self.done = []           # file paths downloaded
         self.failed = []         # names that failed
         self.stop_reason = ""
-        self.top_tweets = []     # the first tweets the scan saw, the next run's stop point
         self.waiting_until = ""
 
 
-def run(src, history, ctx, log, progress, events):
-    """Scan, then download. ctx: {"seeds": [...], "markers": [...], "full": bool, "bookmarks": bool,
-    "shared": [extra history files to treat as already had], "confirm": fn(count) -> "all"/"mark"/None}.
-    events: an object with started(name), finished(path), status(text) - called from this thread."""
+def describe(line):
+    bits = [line.name or "(no name)"]
+    extra = []
+    if line.tweet:
+        extra.append(f"tweet {line.tweet}" + (f" #{line.num}" if line.num and line.num != "1" else ""))
+    if line.author:
+        extra.append(f"@{line.author}")
+    if extra:
+        bits.append("(" + ", ".join(extra) + ")")
+    return " ".join(bits)
+
+
+def _prepare(src):
+    """(exe, options, urls, twitter, folder, temp) for a run, or a GdlError saying what's missing."""
     exe = find_exe()
     if not exe:
         raise GdlError("gallery-dl isn't set up. Choose your gallery-dl.exe or download it in Settings.")
@@ -523,63 +477,80 @@ def run(src, history, ctx, log, progress, events):
         raise GdlError(f"The drive for {folder} isn't there. Plug it in or choose another folder.")
     folder.mkdir(parents=True, exist_ok=True)
     temp = paths.ensure(paths.place("temp") / "gallery-dl")
+    return exe, o, urls, twitter, folder, temp
+
+
+def knowledge(src, history, progress=None, log=None):
+    """What you already have for this download: its history, its folder and your folders."""
+    import gdl_known as gk
+    o = options(src)
+    twitter = all(is_twitter(u) for u in src.get("urls", []) if u.strip())
+    return gk.Known(history if o["history"] else None, o["folder"] if twitter else "",
+                    o["skip_folders"] if twitter else [], progress, log)
+
+
+def scan(src, history, known, log, progress, on_line=None, stop_after=0, full=False):
+    """Run gallery-dl without downloading and sort every file it reports into new or already had.
+    stop_after: stop after this many tweets in a row that you have (Twitter), or files in a row in the history
+    (other sites); 0 or full goes to the end. Returns (rep, order of tweets)."""
+    exe, o, urls, twitter, folder, temp = _prepare(src)
     rep = Report()
-
-    # 0. other histories to count as already had (both bookmark accounts, for a Twitter profile)
-    if twitter and o["history"] and history:
-        for other in ctx.get("shared", []):
-            if Path(other).is_file() and Path(other) != Path(history):
-                _merge_history(other, history)
-
-    # 1. scan
-    stop = StopRule(ctx.get("seeds", ()), ctx.get("markers", ()))
-    limit = int(o["stop_after"] or 0) if o["history"] else 0
-    full = ctx.get("full", False)
-    scan_src = dict(src, options=dict(o, stop_after=0 if (full or ctx.get("bookmarks")) else o["stop_after"]))
-    seen_tweets = []
-    order = []               # every different tweet, in the order the scan reached them
+    order = []                 # every different tweet, in the order the scan reached them
+    remember = []              # in your folders but not in the history yet
+    tweet = {"id": None, "all_known": True, "run": 0}
+    limit = 0 if full else int(stop_after or 0)
+    # Twitter: the app decides when to stop (it knows about your folders); elsewhere gallery-dl stops after N
+    # files in a row in the history
+    scan_src = dict(src, options=dict(o, stop_after=0 if (twitter or full) else stop_after))
     t0 = time.monotonic()
 
-    def describe(line):
-        bits = [line.name or "(no name)"]
-        extra = []
-        if line.tweet:
-            extra.append(f"tweet {line.tweet}" + (f" #{line.num}" if line.num and line.num != "1" else ""))
-        if line.author:
-            extra.append(f"@{line.author}")
-        if extra:
-            bits.append("(" + ", ".join(extra) + ")")
-        return " ".join(bits)
+    def close_tweet():
+        if tweet["id"] is not None:
+            tweet["run"] = tweet["run"] + 1 if tweet["all_known"] else 0
 
     def scan_line(line):
         rep.looked += 1
-        log(("Scan · new: " if line.kind == "N" else "Scan · already downloaded: ") + describe(line))
-        if line.tweet and line.tweet not in seen_tweets and len(seen_tweets) < MARKERS_KEPT:
-            seen_tweets.append(line.tweet)
-        if line.tweet and (not order or order[-1] != line.tweet):
+        where = known.where(line.name, key=line.key)
+        if line.kind == "S" and where is None:
+            where = known.FOLDER     # gallery-dl skips a file whose name is already in the download folder too
+        have = where is not None
+        if twitter and line.tweet and line.tweet != tweet["id"]:
+            close_tweet()
+            if limit and tweet["run"] >= limit:
+                rep.stop_reason = f"{limit} tweets in a row were ones you already have"
+                log(f"Scan · stopping: {rep.stop_reason}.")
+                runner.end()
+                return
+            tweet["id"], tweet["all_known"] = line.tweet, True
             order.append(line.tweet)
-        if ctx.get("bookmarks") and not full and stop.see(line):
-            rep.stop_reason = stop.reason
-            log(f"Scan · stopping: {stop.reason}.")
-            runner.end()
-            return
-        if line.kind == "N":
+        if not have:
+            tweet["all_known"] = False
             rep.new.append(line)
             rep.skip_run = 0
+            log("Scan · new: " + describe(line))
         else:
             rep.skip_run += 1
-            if limit and not full and rep.skip_run >= limit:
+            if where != known.HISTORY:
+                remember.append(line.key)
+                log(f"Scan · already in {where}: " + describe(line))
+            else:
+                log("Scan · already downloaded: " + describe(line))
+            if not twitter and limit and rep.skip_run >= limit:
                 rep.stop_reason = f"{limit} files in a row were already downloaded"
                 log(f"Scan · stopping: {rep.stop_reason}.")
                 runner.end()
                 return
+        if on_line:
+            on_line(line, where)
         what = f"Checking: {rep.looked:,} looked at, {len(rep.new):,} new"
-        if limit and not full:
+        if limit and twitter:
+            what += f", {tweet['run']} tweets in a row you have (stops at {limit})"
+        elif limit:
             what += f", {rep.skip_run} in a row already had (stops at {limit})"
         progress(0, 0, what, eta=False)
 
     def scan_log(name, level, text, line):
-        _log_line(log, level, text, line, rep, events)
+        _log_line(log, level, text, line, rep, None)
 
     progress(0, 0, "Starting gallery-dl", eta=False)
     cmd = build_command(exe, scan_src, history, "scan", temp)
@@ -588,6 +559,13 @@ def run(src, history, ctx, log, progress, events):
     code = runner.run()
     log("Scan · gallery-dl was stopped: it had found what was needed." if runner.ended_by_app else
         f"Scan · gallery-dl finished (exit code {code}).")
+    # what was found in your folders is remembered, even if the scan is stopped here
+    keys = [k for k in remember if k]
+    if keys and known.history:
+        n = known.remember(keys)
+        rep.have += n
+        if n:
+            log(f"Remembered {n:,} file(s) found in your folders in the download history.")
     jobs.check_stop()
     if not runner.ended_by_app and code not in (0, None) and not rep.looked:
         reason = explain(runner.errors)
@@ -595,47 +573,52 @@ def run(src, history, ctx, log, progress, events):
                                   (runner.errors[-1] if runner.errors else f"exit code {code}")))
     if not rep.stop_reason:
         rep.stop_reason = "reached the end of the page"
-    rep.top_tweets = seen_tweets
-    if stop.seed_line is not None and stop.seed_line.key and o["history"] and history:
-        history_add(history, [stop.seed_line.key])  # a file you kept is one you have
-        log(f"Remembered {stop.seed_line.name} in the download history (it's in your folder).")
     log(f"Scan finished in {fileops.clock(time.monotonic() - t0)}: {rep.looked:,} looked at, "
         f"{len(rep.new):,} new; {rep.stop_reason}.")
+    return rep, order
 
-    # 2. files you already have in your folders: remember them instead of downloading
-    def check_folders(folders):
-        have = index_names(folders, progress, log)
-        keep, known = [], []
-        for line in rep.new:
-            if line.name.lower() in have and line.key:
-                known.append(line.key)
-                log(f"Already in your folders, remembered instead of downloading: {line.name}")
-            else:
-                keep.append(line)
-        if known:
-            history_add(history, known)
-            rep.have += len(known)
-            log(f"{len(known):,} of the new files are already in your folders. They're remembered and skipped.")
-        else:
-            log("None of the new files are in those folders.")
-        rep.new = keep
 
-    can_check = bool(rep.new and twitter and o["history"] and history)
-    if can_check and o["skip_folders"]:
-        check_folders(o["skip_folders"])
+def run(src, history, ctx, log, progress, events):
+    """Scan, then download what's new. ctx: {"full": bool, "bookmarks": bool, "shared": [extra history files to
+    treat as already had], "confirm": fn(count, full, has_folders, can_check) -> "all"/"mark"/("folders", [..])/None}.
+    events: an object with started(name), finished(path), status(text) - called from this thread."""
+    exe, o, urls, twitter, folder, temp = _prepare(src)
 
+    # 0. other histories to count as already had (both bookmark accounts, for a Twitter profile)
+    if twitter and o["history"] and history:
+        for other in ctx.get("shared", []):
+            if Path(other).is_file() and Path(other) != Path(history):
+                _merge_history(other, history)
+
+    # 1. what you already have: the history, the download folder, your folders
+    progress(0, 0, "Checking what you already have", eta=False)
+    known = knowledge(src, history, progress, log)
+    full = ctx.get("full", False)
+    limit = int(o["stop_after"] or 0) if o["history"] else 0
+
+    # 2. scan
+    rep, order = scan(src, history, known, log, progress, stop_after=limit, full=full)
     if not rep.new:
         log("Nothing new to download.")
         return rep
 
-    # 3. many more than usual? (for example a first run without a stop point)
+    # 3. many more than usual? (for example: your history and folders don't cover what you downloaded before)
+    can_check = bool(twitter and o["history"] and history)
     confirm = ctx.get("confirm")
     if confirm and ctx.get("bookmarks") and len(rep.new) > 300:
         log(f"{len(rep.new):,} new files is more than usual: asking what to do.")
         answer = confirm(len(rep.new), full, bool(o["skip_folders"]), can_check)
         while isinstance(answer, (list, tuple)) and answer and answer[0] == "folders":
             log("You chose to check your folders first: " + "; ".join(answer[1]))
-            check_folders(list(answer[1]))
+            import gdl_known as gk
+            names = set()
+            for f in answer[1]:
+                names |= gk.list_folder(f, progress, log)
+            found = [n for n in rep.new if n.name.lower() in names]
+            known.remember([n.key for n in found])
+            rep.have += len(found)
+            rep.new = [n for n in rep.new if n.name.lower() not in names]
+            log(f"{len(found):,} of the new files are already in those folders. They're remembered and skipped.")
             if len(rep.new) <= 300:
                 answer = "all"
                 break
@@ -647,7 +630,7 @@ def run(src, history, ctx, log, progress, events):
         log({"all": f"Downloading all {len(rep.new):,}.", "mark": "You chose to remember them without downloading."}
             .get(answer, "You chose to stop."))
         if answer == "mark":
-            history_add(history, [n.key for n in rep.new if n.key])
+            known.remember([n.key for n in rep.new])
             log(f"Remembered {len(rep.new):,} files as downloaded without downloading them.")
             rep.have += len(rep.new)
             rep.new = []
@@ -656,6 +639,15 @@ def run(src, history, ctx, log, progress, events):
             raise jobs.JobStopped()
 
     # 4. download exactly those files
+    return download(src, history, rep.new, order, log, progress, events, rep)
+
+
+def download(src, history, lines, order, log, progress, events, rep=None):
+    """Download exactly these files (Lines from a scan). order: the tweets in the order the page lists them, so
+    gallery-dl can stop just past the last one wanted."""
+    exe, o, urls, twitter, folder, temp = _prepare(src)
+    rep = rep or Report()
+    rep.new = list(lines)
     total = len(rep.new)
     expected = {}
     for line in rep.new:
@@ -731,19 +723,19 @@ def run(src, history, ctx, log, progress, events):
     code = runner2.run()
     log("Download · gallery-dl was stopped: every new file was done." if runner2.ended_by_app else
         f"Download · gallery-dl finished (exit code {code}).")
-    jobs.check_stop()
-    if not rep.done and not rep.failed and code not in (0, None) and not runner2.ended_by_app:
-        reason = explain(runner2.errors)
-        raise GdlError(reason or ("gallery-dl stopped with an error: " +
-                                  (runner2.errors[-1] if runner2.errors else f"exit code {code}")))
     if o["history"] and history:  # make sure every finished file is remembered, however gallery-dl ended
         keys = [expected[n].key for n in done_names if n in expected and expected[n].key]
         history_add(history, keys)
         if keys:
             log(f"{len(keys):,} downloaded file(s) are in the download history.")
+    jobs.check_stop()
+    if not rep.done and not rep.failed and code not in (0, None) and not runner2.ended_by_app:
+        reason = explain(runner2.errors)
+        raise GdlError(reason or ("gallery-dl stopped with an error: " +
+                                  (runner2.errors[-1] if runner2.errors else f"exit code {code}")))
     missing = [n for n in expected if n not in done_names and n not in failed_names]
     if missing and twitter:
-        log(f"{len(missing)} file(s) found by the scan weren't reached (removed from the page meanwhile?): "
+        log(f"{len(missing)} file(s) weren't reached (removed from the page meanwhile?): "
             + ", ".join(sorted(missing)[:50]) + ("…" if len(missing) > 50 else ""))
     log(f"Done: {len(rep.done):,} downloaded, {len(rep.failed):,} failed, took "
         f"{fileops.clock(time.monotonic() - t1)}.")
@@ -770,7 +762,8 @@ def _log_line(log, level, text, line, rep, events):
     m = WAIT_RE.search(text)
     if m:
         rep.waiting_until = m.group(1)
-        events.status(f"Waiting for the site's rate limit until {m.group(1)}")
+        if events is not None:
+            events.status(f"Waiting for the site's rate limit until {m.group(1)}")
     log(f"gallery-dl: {line}")
 
 

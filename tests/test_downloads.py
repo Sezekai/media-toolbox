@@ -23,40 +23,6 @@ def L(kind, tweet, name=None, num="1"):
     return ge.Line(kind, name or f"f{tweet}_{num}.jpg", str(tweet), num, "twitter", "a")
 
 
-def test_stop_at_a_kept_file():
-    rule = ge.StopRule(seeds=["F96_1.jpg"])
-    assert not rule.see(L("N", 100))
-    assert rule.see(L("S", 96))
-    assert "kept" in rule.reason
-
-
-def test_a_rebookmark_does_not_stop_the_run():
-    rule = ge.StopRule(markers=["103", "102", "101"])
-    assert not rule.see(L("N", 105))
-    assert not rule.see(L("S", 98))      # bookmarked again: it jumped to the top
-    assert not rule.see(L("N", 104))
-    assert not rule.see(L("S", 103))     # the top of the last run...
-    assert rule.see(L("S", 102))         # ...and the next one: stop
-    assert "last download" in rule.reason
-
-
-def test_pictures_of_one_tweet_count_once():
-    rule = ge.StopRule(markers=["103"])
-    assert not rule.see(L("S", 103, num="1"))
-    assert not rule.see(L("S", 103, num="2"))
-    assert not rule.see(L("S", 103, num="3"))
-
-
-def test_a_few_tweets_you_have_side_by_side_do_not_stop_the_run():
-    # a set of older posts bookmarked together, some already downloaded: the run carries on past them
-    # (an earlier rule stopped after five, and missed the new bookmarks below)
-    rule = ge.StopRule(markers=["300", "299"])
-    seen = [rule.see(L(k, t)) for k, t in (("N", 210), ("S", 150), ("S", 151), ("S", 152), ("S", 153), ("S", 154),
-                                            ("S", 155), ("N", 160), ("S", 161), ("N", 205))]
-    assert not any(seen)
-    assert not rule.see(L("S", 300)) and rule.see(L("S", 299))      # the top of the last download: stop
-
-
 def test_a_long_list_of_files_goes_in_a_settings_file(places, tmp_path):
     src = {"kind": "bookmarks", "urls": [gs.BOOKMARKS_URL], "options": {"folder": "D:/x", "videos": False}}
     ids = ", ".join(str(1800000000000000000 + i) for i in range(16262))
@@ -180,12 +146,12 @@ class _Events:
         pass
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="needs a wrapper script in place of gallery-dl.exe")
-def test_bookmarks_run_end_to_end(places, tmp_path, monkeypatch):
+def _fake_site(tmp_path, monkeypatch):
+    """A fake bookmarks page served locally, read by the real gallery-dl through a wrapper script."""
     pytest.importorskip("gallery_dl")
     www, mods, dl = tmp_path / "www", tmp_path / "mods", tmp_path / "dl"
     for d in (www, mods, dl):
-        d.mkdir()
+        d.mkdir(parents=True, exist_ok=True)
     (mods / "faketw.py").write_text(FAKE)
     (tmp_path / "conf.json").write_text('{"extractor": {"module-sources": ["%s"]}}' % mods)
     wrapper = tmp_path / "gdl"
@@ -202,61 +168,96 @@ def test_bookmarks_run_end_to_end(places, tmp_path, monkeypatch):
         for it in items:
             (www / it.split(":")[2]).write_text("x")
         (tmp_path / "tw.txt").write_text(" ".join(items))
+    return dl, bookmarks, server
 
-    src = {"id": "main", "kind": "bookmarks", "urls": [gs.BOOKMARKS_URL], "options": {"folder": str(dl)}}
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a wrapper script in place of gallery-dl.exe")
+def test_bookmarks_run_end_to_end(places, tmp_path, monkeypatch):
+    dl, bookmarks, server = _fake_site(tmp_path, monkeypatch)
+    src = {"id": "main", "kind": "bookmarks", "urls": [gs.BOOKMARKS_URL],
+           "options": {"folder": str(dl), "stop_after": 6}}
     hist = gs.history_file(src)
-    (dl / "f96_1.jpg").write_text("kept")
+    # newest first: new ones; a few older tweets you already have, bookmarked together; more new ones (an
+    # earlier version stopped at the old ones and missed these); what the last run downloaded; years of older
+    # bookmarks, never reached
+    old_set, last_run = [150, 149, 148, 147], list(range(140, 130, -1))
+    ge.history_add(hist, [ge.twitter_entry(t, 1) for t in old_set + last_run])
+    (dl / "f190_1.jpg").write_text("kept")          # already in the download folder: remembered, not downloaded
     try:
-        bookmarks(range(103, 90, -1))
+        bookmarks(list(range(200, 189, -1)) + old_set + list(range(189, 184, -1)) + last_run + list(range(130, 99, -1)))
         import gdl_log
         session = gdl_log.Session("Downloading Bookmarks (main)")
         lines = []
         log = gdl_log.logger(lines.append, session)
-        rep = ge.run(src, hist, {"bookmarks": True, "seeds": gs.seeds_from_folder(dl)}, log,
-                     lambda *a, **k: None, _Events())
-        session.end("Finished: 7 new files downloaded")
-        # everything it did is in the log: each file the scan saw, why it stopped, each file saved
+        rep = ge.run(src, hist, {"bookmarks": True}, log, lambda *a, **k: None, _Events())
+        session.end("Finished")
+        assert sorted(Path(p).name for p in rep.done) == sorted(
+            [f"f{t}_1.jpg" for t in list(range(200, 190, -1)) + list(range(189, 184, -1))])
+        assert "6 tweets in a row" in rep.stop_reason
+        assert rep.looked < 11 + 4 + 5 + 10 + 2        # stopped inside the last run's block, not in the old years
+        assert ge.twitter_entry(190, 1) in __import__("gdl_known").history_keys(hist)   # the folder file: remembered
         text = "\n".join(lines)
-        assert "Scan · new: f103_1.jpg (tweet 103, @a)" in text and "Scan · already downloaded: f96_1.jpg" in text
-        assert "Scan · stopping:" in text
-        assert text.count("Download · starting:") == 7 and text.count("Download · saved:") == 7
-        assert "Scan: " in text and "Download: " in text      # the commands
-        assert "gallery-dl: /" not in text      # where files would go, during the scan, isn't shown as done
-        # ... and in the history log, as one run
+        assert "Scan · new: f200_1.jpg (tweet 200, @a)" in text and "Scan · already downloaded: f150_1.jpg" in text
+        assert "Scan · already in download folder: f190_1.jpg" in text and "Scan · stopping:" in text
+        assert text.count("Download · starting:") == 15 and text.count("Download · saved:") == 15
+        assert "gallery-dl: /" not in text
         runs = gdl_log.runs()
-        assert len(runs) == 1 and runs[0].title == "Downloading Bookmarks (main)"
-        assert runs[0].outcome.startswith("Finished: 7 new files downloaded")
-        assert "Download · saved:" in gdl_log.text_of(runs[0])
-        assert gdl_log.search(runs, "F99_1.JPG") == runs and gdl_log.search(runs, "nothing like this") == []
-        assert sorted(Path(p).name for p in rep.done) == [f"f{t}_1.jpg" for t in (100, 101, 102, 103, 97, 98, 99)]
-        assert rep.top_tweets == ["103", "102", "101"]
-        for f in dl.iterdir():   # sorted away: history still knows them
+        assert len(runs) == 1 and gdl_log.search(runs, "F186_1.JPG") == runs
+        # next time: nothing new, and the files sorted away are still known
+        for f in dl.iterdir():
             f.unlink()
-        bookmarks([105, 98, 104] + list(range(103, 90, -1)))
-        rep = ge.run(src, hist, {"bookmarks": True, "markers": rep.top_tweets}, print, lambda *a, **k: None,
-                     _Events())
-        assert sorted(Path(p).name for p in rep.done) == ["f104_1.jpg", "f105_1.jpg"]
-        assert "last download" in rep.stop_reason
+        bookmarks([205] + list(range(200, 189, -1)) + old_set + list(range(189, 184, -1)) + last_run)
+        rep = ge.run(src, hist, {"bookmarks": True}, print, lambda *a, **k: None, _Events())
+        assert [Path(p).name for p in rep.done] == ["f205_1.jpg"]
     finally:
         server.shutdown()
 
 
+def test_folder_lists_are_kept_and_only_changed_folders_read(tmp_path, monkeypatch):
+    import gdl_known as gk
+    root = tmp_path / "art"
+    (root / "a" / "b").mkdir(parents=True)
+    (root / "x.jpg").write_text("1")
+    (root / "a" / "y.PNG").write_text("1")
+    (root / "a" / "b" / "z.mp4").write_text("1")
+    (root / "a" / "notes.txt").write_text("1")
+    logs = []
+    assert gk.list_folder(root, log=logs.append) == {"x.jpg", "y.png", "z.mp4"}
+    assert "3 read" in logs[-1]
+    assert gk.list_folder(root, log=logs.append) == {"x.jpg", "y.png", "z.mp4"}
+    assert "0 read, 3 unchanged" in logs[-1]
+    import os
+    import time
+    (root / "a" / "b" / "new.jpg").write_text("1")
+    os.utime(root / "a" / "b", ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
+    assert "new.jpg" in gk.list_folder(root, log=logs.append) and "1 read, 2 unchanged" in logs[-1]
+
+
+def test_known_from_everywhere(tmp_path):
+    import gdl_known as gk
+    hist = tmp_path / "h.sqlite3"
+    ge.history_add(hist, [ge.twitter_entry(1, 1)])
+    (tmp_path / "dl").mkdir()
+    (tmp_path / "dl" / "f2_1.jpg").write_text("1")
+    (tmp_path / "sorted").mkdir()
+    (tmp_path / "sorted" / "F3_1.JPG").write_text("1")
+    k = gk.Known(hist, tmp_path / "dl", [tmp_path / "sorted"])
+    assert k.where("f1_1.jpg", "1", "1") == "history"
+    assert k.where("f2_1.jpg", "2", "1") == "download folder"
+    assert k.where("f3_1.jpg", "3", "1") == "your folders"
+    assert k.where("f4_1.jpg", "4", "1") is None
+    k.remember([ge.twitter_entry(4, 1)])
+    assert gk.Known(hist).where("f4_1.jpg", "4", "1") == "history"
+    k.forget([ge.twitter_entry(4, 1)])
+    assert gk.Known(hist).where("f4_1.jpg", "4", "1") is None
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a wrapper script in place of gallery-dl.exe")
 def test_check_everything_with_many_new_files(places, tmp_path, monkeypatch):
-    pytest.importorskip("gallery_dl")
-    www, mods, dl, sorted_ = tmp_path / "www", tmp_path / "mods", tmp_path / "dl", tmp_path / "sorted" / "art"
-    for d in (www, mods, dl, sorted_):
-        d.mkdir(parents=True)
-    (mods / "faketw.py").write_text(FAKE)
-    (tmp_path / "conf.json").write_text('{"extractor": {"module-sources": ["%s"]}}' % mods)
-    wrapper = tmp_path / "gdl"
-    wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} -m gallery_dl -c {tmp_path / 'conf.json'} \"$@\"\n")
-    wrapper.chmod(0o755)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(www)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setenv("FAKE_BASE", f"http://127.0.0.1:{server.server_port}/")
-    monkeypatch.setenv("FAKE_TW", str(tmp_path / "tw.txt"))
-    settings.save({"gdl_exe": str(wrapper)})
+    dl, _bookmarks, server = _fake_site(tmp_path, monkeypatch)
+    www = tmp_path / "www"
+    sorted_ = tmp_path / "sorted" / "art"
+    sorted_.mkdir(parents=True)
     monkeypatch.setattr(ge, "FILTER_INLINE", 100)     # make even this list go through the settings file
     tweets = range(1800000000000000500, 1800000000000000000, -1)          # 500 bookmarks
     items = [f"{t}:1:f{t}_1.jpg" for t in tweets]
@@ -282,7 +283,7 @@ def test_check_everything_with_many_new_files(places, tmp_path, monkeypatch):
     assert rep.have == 450 and len(rep.done) == 50
     assert sorted(p.name for p in dl.iterdir()) == sorted(f"f{t}_1.jpg" for t in list(tweets)[:50])
     text = "\n".join(lines)
-    assert "450 of the new files are already in your folders" in text and "-c " in text
+    assert "450 of the new files are already in those folders" in text and "-c " in text
 
 
 def test_started_programs_unpack_for_themselves():

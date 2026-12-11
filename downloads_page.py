@@ -14,14 +14,15 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFrame, QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QProgressBar, QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                               QWidget)
+                               QPlainTextEdit, QProgressBar, QSpinBox, QStackedWidget, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 import browser_account as ba
 import dialogs
 import fileops
 import gdl_engine as ge
 import gdl_history_ui
+import gdl_list_ui
 import gdl_log
 import gdl_store as gs
 import gdl_ui
@@ -92,13 +93,17 @@ class DownloadsPage(Page):
         self.save_new_btn.clicked.connect(self.save_as_new)
         self.revert_btn = button("Undo changes", "ghost")
         self.revert_btn.clicked.connect(self.revert)
-        self.full_btn = button("Check everything", tip="Look further back than the last stop point (for bookmarks "
-                               "an earlier run missed), or through the whole page. Anything in the history is "
-                               "still skipped.")
+        self.full_btn = button("Check everything", tip="Look through the whole page instead of stopping at what "
+                               "you already have. Anything you have is still skipped; for more than 300 new files "
+                               "it asks first. The Bookmarks list shows it all before anything downloads.")
         self.full_btn.clicked.connect(lambda: self.run(full=True))
+        self.list_btn = button("Bookmarks list", icon=icons.icon("bookmark", theme.TEXT, 16),
+                               tip="Every bookmark, green when you have it and red when you don't: mark or download "
+                                   "from any point")
+        self.list_btn.clicked.connect(self.open_list)
         self.go_btn = button("Download new", "primary", icons.icon("download", theme.ON_ACCENT, 16))
         self.go_btn.clicked.connect(lambda: self.run())
-        for b in (self.revert_btn, self.save_btn, self.save_new_btn, self.full_btn, self.go_btn):
+        for b in (self.revert_btn, self.save_btn, self.save_new_btn, self.list_btn, self.full_btn, self.go_btn):
             top.addWidget(b)
         rows.addLayout(top)
         self.body.addWidget(bar)
@@ -136,6 +141,14 @@ class DownloadsPage(Page):
         self.opt_box = Box("Options", min_w=330)
         self._build_options(self.opt_box.v)
         self.opt_box.finish()
+        self.list_view = gdl_list_ui.BookmarksList(self)
+        self.list_view.closed.connect(self.close_list)
+        self.list_holder = Box("Bookmarks list", min_w=330)
+        self.list_holder.title_label.hide()
+        self.list_holder.v.addWidget(self.list_view, 1)
+        self.mid = QStackedWidget()
+        self.mid.addWidget(self.opt_box)
+        self.mid.addWidget(self.list_holder)
 
         # ----- right: the run and the history -----
         self.run_box = Box("This run", min_w=280)
@@ -144,7 +157,7 @@ class DownloadsPage(Page):
         self._build_history(self.hist_box.v)
         self.hist_box.finish()
         right = splitter("gdl_right", Qt.Vertical, [self.run_box, self.hist_box], [420, 220])
-        self.cols = splitter("gdl_cols", Qt.Horizontal, [self.list_box, self.opt_box, right], [260, 520, 380])
+        self.cols = splitter("gdl_cols", Qt.Horizontal, [self.list_box, self.mid, right], [260, 520, 380])
         self.body.addWidget(self.cols, 1)
         self.panels.append(self.list_box)
 
@@ -237,7 +250,8 @@ class DownloadsPage(Page):
         self.w["stop_after"].setFixedWidth(130)
         self.w["stop_after"].valueChanged.connect(lambda n: self._set("stop_after", n))
         self.stop_card, self.stop_note = setting(
-            v, "Stop after", "Files in a row that were downloaded before. A few repeats don't stop it.",
+            v, "Stop after", "Twitter: tweets in a row that you already have (history, download folder, your "
+            "folders). Other sites: files in a row downloaded before.",
             self.w["stop_after"])
         self.w["skip_bookmarks"] = QCheckBox("On")
         self.w["skip_bookmarks"].toggled.connect(lambda on: self._set("skip_bookmarks", on))
@@ -472,6 +486,32 @@ class DownloadsPage(Page):
             self.tree.blockSignals(False)
             return
         self.show_source(sid)
+        if self.mid.currentIndex() == 1:
+            if self.current is not None and self.current.get("kind") == "bookmarks" and self.sid != BOTH:
+                self.list_view.open(self.current)
+            else:
+                self.close_list()
+
+    def key_event(self, key, mods):
+        if self.mid.currentIndex() == 1 and not mods & (Qt.ControlModifier | Qt.AltModifier):
+            return self.list_view.key_event(key, mods)
+        return False
+
+    # ----- the bookmarks list -----
+    def open_list(self):
+        if self.current is None or self.current.get("kind") != "bookmarks" or self.sid == BOTH:
+            return
+        self._sizes_before_list = self.cols.sizes()
+        total = sum(self._sizes_before_list)
+        self.mid.setCurrentIndex(1)
+        self.cols.setSizes([200, max(600, total - 200 - 360), 360])
+        self.list_view.open(self.current)
+
+    def close_list(self):
+        if self.mid.currentIndex() == 1:
+            self.mid.setCurrentIndex(0)
+            if getattr(self, "_sizes_before_list", None):
+                self.cols.setSizes(self._sizes_before_list)
 
     def _leave_ok(self):
         """Unsaved changes to a saved download: keep them, drop them, or stay."""
@@ -681,6 +721,7 @@ class DownloadsPage(Page):
         self.rename_btn.setEnabled(kind in ("saved", "recent"))
         self.delete_btn.setEnabled(kind in ("saved", "recent"))
         self.full_btn.setEnabled(ge.options(self.current)["history"])
+        self.list_btn.setVisible(kind == "bookmarks" and self.sid != BOTH)
         what = "Download new" if ge.options(self.current)["history"] else "Download"
         if self.sid == BOTH:
             what += " from both accounts"
@@ -841,22 +882,18 @@ class DownloadsPage(Page):
                                    "to switch Firefox to your Second account, and carries on by itself.")
         elif shared:
             acc = self.current
-            folder = o["folder"]
-            if acc.get("markers"):
-                stop = ("Next run stops when it reaches the tweets that were at the top of the last run "
-                        f"(last run {ago((acc.get('last') or {}).get('when'))}).")
-            else:
-                seeds = gs.seeds_from_folder(folder)
-                stop = (f"First run stops at the {plural(len(seeds), 'file')} already in the folder "
-                        f"({', '.join(seeds[:3])}{'…' if len(seeds) > 3 else ''})." if seeds else
-                        "First run: no stop point yet (the folder is empty), so it checks everything until "
-                        f"{o['stop_after']} files in a row were downloaded before. If it finds far more than "
-                        "usual it asks first.")
+            n_skip = len(o["skip_folders"])
+            stop = (f"Each run stops after {o['stop_after']} tweets in a row that you already have: in this "
+                    "history, in the download folder" + (f" or in {plural(n_skip, 'folder')} of yours" if n_skip
+                                                          else "") + "."
+                    if o["stop_after"] else "Each run looks through all your bookmarks (Stop after is Never).")
+            stop += f" Last run {ago((acc.get('last') or {}).get('when'))}."
             user = acc.get("twitter_user")
             stop += f" Linked to Twitter user {user}." if user else ""
-            self.hist_stop.setText(stop + f" Safety net: {o['stop_after'] or 'no'} files in a row already had.")
+            self.hist_stop.setText(stop)
         else:
-            stop = (f"Stops after {o['stop_after']} files in a row that were downloaded before."
+            stop = (f"Stops after {o['stop_after']} {'tweets' if ge.is_twitter((self.current.get('urls') or [''])[0]) else 'files'} "
+                    "in a row that you already have."
                     if o["stop_after"] else "Looks through the whole page each run (Stop after is Never).")
             last = self.current.get("last") or {}
             if last:
@@ -948,18 +985,6 @@ class DownloadsPage(Page):
             if not ge.options(src)["folder"]:
                 dialogs.info("Choose a folder first", f"Choose where {gs.title(src)} downloads go.", icon_name="folder")
                 return
-        if full is True and any(src.get("kind") == "bookmarks" for src in sources):
-            limit = int(ge.options(sources[0])["stop_after"] or 0)
-            answer = dialogs.choose(
-                "How far back?",
-                "Look further back goes past where the last download started and carries on until "
-                f"{limit or 50} files in a row are ones you already have. That finds bookmarks an earlier run "
-                "missed, without going through years of them. Every bookmark goes through all of them; anything "
-                "not in the download history counts as new.",
-                [("all", "Every bookmark", "secondary"), ("deeper", "Look further back", "primary")])
-            if answer is None:
-                return
-            full = "deeper" if answer == "deeper" else True
         title = ("both bookmark accounts" if self.sid == BOTH else gs.title(sources[0]))
         self.files.clear()
         self._files_hint()
@@ -968,8 +993,7 @@ class DownloadsPage(Page):
         self.stage.setText("Waiting to start…")
         self.counts.setText("")
         self.bar.setValue(0)
-        jt = (f"Checking all of {title}" if full is True else f"Looking further back in {title}" if full == "deeper"
-              else f"Downloading {title}")
+        jt = f"Checking all of {title}" if full else f"Downloading {title}"
         job = jobs.Job(jt, gdl_log.recorded(jt, self._job), sources, full,
                        short="Downloading", own_log=True, done=self._finished,
                        failed=self._failed)
@@ -999,15 +1023,8 @@ class DownloadsPage(Page):
             if bookmarks:
                 self._account(src, log, progress, wait=n > 0)
             o = ge.options(src)
-            ctx = {"full": full is True, "bookmarks": bookmarks, "confirm": self._confirm_many}
-            if bookmarks and full == "deeper":
-                log(f"{name}: looking further back: past the last stop point, until "
-                    f"{int(o['stop_after'] or 0) or 'the end'} files in a row are already downloaded.")
-            elif bookmarks:
-                ctx["markers"] = src.get("markers") or []
-                if not ctx["markers"]:
-                    ctx["seeds"] = gs.seeds_from_folder(o["folder"])
-            elif o["skip_bookmarks"]:
+            ctx = {"full": bool(full), "bookmarks": bookmarks, "confirm": self._confirm_many}
+            if not bookmarks and o["skip_bookmarks"]:
                 ctx["shared"] = [gs.history_file({"kind": "bookmarks"})]
             hist = gs.history_file(src) if o["history"] else None
             page.app.on_main(lambda nm=name: page.stage.setText(f"{nm}: looking for new files…"))
@@ -1030,8 +1047,6 @@ class DownloadsPage(Page):
                     log(f"{name}: the retry didn't work: {exc}")
             # remember where this run stopped and what failed
             stored = gs.find(gs.load(), src["id"]) or src
-            if bookmarks and rep.top_tweets:
-                stored["markers"] = rep.top_tweets
             if bookmarks:
                 failed_tweets = sorted({ln.tweet for ln in rep.new if ln.name in rep.failed and ln.tweet})
                 stored["retry"] = failed_tweets
