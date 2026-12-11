@@ -193,8 +193,26 @@ def test_bookmarks_run_end_to_end(places, tmp_path, monkeypatch):
     (dl / "f96_1.jpg").write_text("kept")
     try:
         bookmarks(range(103, 90, -1))
-        rep = ge.run(src, hist, {"bookmarks": True, "seeds": gs.seeds_from_folder(dl)}, print,
+        import gdl_log
+        session = gdl_log.Session("Downloading Bookmarks (main)")
+        lines = []
+        log = gdl_log.logger(lines.append, session)
+        rep = ge.run(src, hist, {"bookmarks": True, "seeds": gs.seeds_from_folder(dl)}, log,
                      lambda *a, **k: None, _Events())
+        session.end("Finished: 7 new files downloaded")
+        # everything it did is in the log: each file the scan saw, why it stopped, each file saved
+        text = "\n".join(lines)
+        assert "Scan · new: f103_1.jpg (tweet 103, @a)" in text and "Scan · already downloaded: f96_1.jpg" in text
+        assert "Scan · stopping:" in text
+        assert text.count("Download · starting:") == 7 and text.count("Download · saved:") == 7
+        assert "Scan: " in text and "Download: " in text      # the commands
+        assert "gallery-dl: /" not in text      # where files would go, during the scan, isn't shown as done
+        # ... and in the history log, as one run
+        runs = gdl_log.runs()
+        assert len(runs) == 1 and runs[0].title == "Downloading Bookmarks (main)"
+        assert runs[0].outcome.startswith("Finished: 7 new files downloaded")
+        assert "Download · saved:" in gdl_log.text_of(runs[0])
+        assert gdl_log.search(runs, "F99_1.JPG") == runs and gdl_log.search(runs, "nothing like this") == []
         assert sorted(Path(p).name for p in rep.done) == [f"f{t}_1.jpg" for t in (100, 101, 102, 103, 97, 98, 99)]
         assert rep.top_tweets == ["103", "102", "101"]
         for f in dl.iterdir():   # sorted away: history still knows them

@@ -21,6 +21,8 @@ import browser_account as ba
 import dialogs
 import fileops
 import gdl_engine as ge
+import gdl_history_ui
+import gdl_log
 import gdl_store as gs
 import gdl_ui
 import icons
@@ -318,6 +320,10 @@ class DownloadsPage(Page):
         self.extra.setMinimumWidth(180)
         self.extra.editingFinished.connect(lambda: self._set("extra", self.extra.text().strip()))
         setting(v, "More gallery-dl options", "Added as typed.", self.extra)
+        self.w["debug"] = QCheckBox("On")
+        self.w["debug"].toggled.connect(lambda on: self._set("debug", on))
+        setting(v, "Detailed gallery-dl output", "Adds gallery-dl's debug lines (every request it makes) to the "
+                "log and the history log. Very long; useful when something goes wrong.", self.w["debug"])
         self.command = QPlainTextEdit()
         self.command.setReadOnly(True)
         self.command.setObjectName("mono")
@@ -364,6 +370,10 @@ class DownloadsPage(Page):
         row.addWidget(self.open_run)
         row.addWidget(self.show_file)
         row.addStretch(1)
+        self.history_log_btn = button("History log", icon=icons.icon("history", theme.TEXT, 16),
+                                      tip="Everything every download has done, kept for good")
+        self.history_log_btn.clicked.connect(lambda: gdl_history_ui.show(self))
+        row.addWidget(self.history_log_btn)
         v.addLayout(row)
 
     def _files_hint(self):
@@ -512,7 +522,7 @@ class DownloadsPage(Page):
         self.profile.setText(o["profile"])
         self.cookies.setText(o["cookies_file"])
         for key in ("photos", "videos", "gifs", "retweets", "replies", "quoted", "history", "skip_bookmarks",
-                    "metadata", "post_date", "zip", "use_config"):
+                    "metadata", "post_date", "zip", "use_config", "debug"):
             self.w[key].setChecked(bool(o[key]))
         for key in ("stop_after", "first", "retries"):
             self.w[key].setValue(int(o[key] or 0))
@@ -868,7 +878,8 @@ class DownloadsPage(Page):
                 self._account(src, log, progress)
             n = ge.mark_all(src, gs.history_file(src), log, progress)
             return {"summary": f"{n:,} files remembered"}
-        self.app.start(jobs.Job(f"Marking {gs.title(src)} as downloaded", job, short="Marking", own_log=True,
+        mt = f"Marking {gs.title(src)} as downloaded"
+        self.app.start(jobs.Job(mt, gdl_log.recorded(mt, job), short="Marking", own_log=True,
                                 done=lambda _j: self.refresh_history(),
                                 failed=lambda j: dialogs.error("Couldn't mark them", str(j.error))))
 
@@ -883,6 +894,8 @@ class DownloadsPage(Page):
             return
         try:
             gs.clear_history(src, self.app.log)
+            gdl_log.note(f"Cleared the history of {gs.title(src)}",
+                         f"{plural(n, 'file')} were remembered. The history file went to the Recycle Bin.")
         except fileops.RecycleError as exc:
             dialogs.error("Couldn't clear it", str(exc))
         self.refresh_history()
@@ -942,7 +955,8 @@ class DownloadsPage(Page):
         self.stage.setText("Waiting to start…")
         self.counts.setText("")
         self.bar.setValue(0)
-        job = jobs.Job(f"Downloading {title}" if not full else f"Checking all of {title}", self._job, sources, full,
+        jt = f"Downloading {title}" if not full else f"Checking all of {title}"
+        job = jobs.Job(jt, gdl_log.recorded(jt, self._job), sources, full,
                        short="Downloading", own_log=True, done=self._finished,
                        failed=self._failed)
         self.running = job
@@ -981,6 +995,9 @@ class DownloadsPage(Page):
             hist = gs.history_file(src) if o["history"] else None
             page.app.on_main(lambda nm=name: page.stage.setText(f"{nm}: looking for new files…"))
             log(f"{name}: starting.")
+            log(f"{name}: " + "; ".join(src.get("urls", [])) + f" → {o['folder']}")
+            if hist:
+                log(f"{name}: download history {hist} ({ge.history_count(hist):,} files remembered)")
             rep = ge.run(src, hist, ctx, log, progress, Events())
             # retry anything that failed last time (Twitter bookmarks)
             retry = [t for t in src.get("retry", []) if t]

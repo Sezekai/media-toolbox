@@ -174,6 +174,7 @@ DEFAULTS = {
     "after": "", "before": "", "first": 0, "size_min": "", "size_max": "", "rate": "", "wait": 0.0, "retries": 4,
     "history": True, "stop_after": 50, "skip_bookmarks": False, "skip_folders": [],
     "metadata": False, "post_date": False, "zip": False, "use_config": True, "extra": "",
+    "debug": False,
 }
 
 
@@ -222,6 +223,8 @@ def build_command(exe, src, history, mode, temp, keep_filter=None):
     cmd = [str(exe)]
     if not o["use_config"]:
         cmd += ["--config-ignore"]
+    if o["debug"]:
+        cmd += ["--verbose"]      # gallery-dl's debug lines (every request it makes) into the log
     if mode != "show":
         cmd += ["-o", "output.mode=pipe",
                 "-o", 'output.stdout={"encoding": "utf-8", "line_buffering": true}',
@@ -509,14 +512,27 @@ def run(src, history, ctx, log, progress, events):
     order = []               # every different tweet, in the order the scan reached them
     t0 = time.monotonic()
 
+    def describe(line):
+        bits = [line.name or "(no name)"]
+        extra = []
+        if line.tweet:
+            extra.append(f"tweet {line.tweet}" + (f" #{line.num}" if line.num and line.num != "1" else ""))
+        if line.author:
+            extra.append(f"@{line.author}")
+        if extra:
+            bits.append("(" + ", ".join(extra) + ")")
+        return " ".join(bits)
+
     def scan_line(line):
         rep.looked += 1
+        log(("Scan · new: " if line.kind == "N" else "Scan · already downloaded: ") + describe(line))
         if line.tweet and line.tweet not in seen_tweets and len(seen_tweets) < MARKERS_KEPT:
             seen_tweets.append(line.tweet)
         if line.tweet and (not order or order[-1] != line.tweet):
             order.append(line.tweet)
         if ctx.get("bookmarks") and not full and stop.see(line):
             rep.stop_reason = stop.reason
+            log(f"Scan · stopping: {stop.reason}.")
             runner.end()
             return
         if line.kind == "N":
@@ -526,6 +542,7 @@ def run(src, history, ctx, log, progress, events):
             rep.skip_run += 1
             if limit and not full and rep.skip_run >= limit:
                 rep.stop_reason = f"{limit} files in a row were already downloaded"
+                log(f"Scan · stopping: {rep.stop_reason}.")
                 runner.end()
                 return
         what = f"Checking: {rep.looked:,} looked at, {len(rep.new):,} new"
@@ -539,8 +556,10 @@ def run(src, history, ctx, log, progress, events):
     progress(0, 0, "Starting gallery-dl", eta=False)
     cmd = build_command(exe, scan_src, history, "scan", temp)
     log("Scan: " + _safe_cmd(cmd))
-    runner = Runner(cmd, scan_line, scan_log)
+    runner = Runner(cmd, scan_line, scan_log, lambda ln: None if _is_path_line(ln) else log(f"gallery-dl: {ln}"))
     code = runner.run()
+    log("Scan · gallery-dl was stopped: it had found what was needed." if runner.ended_by_app else
+        f"Scan · gallery-dl finished (exit code {code}).")
     jobs.check_stop()
     if not runner.ended_by_app and code not in (0, None) and not rep.looked:
         reason = explain(runner.errors)
@@ -551,6 +570,7 @@ def run(src, history, ctx, log, progress, events):
     rep.top_tweets = seen_tweets
     if stop.seed_line is not None and stop.seed_line.key and o["history"] and history:
         history_add(history, [stop.seed_line.key])  # a file you kept is one you have
+        log(f"Remembered {stop.seed_line.name} in the download history (it's in your folder).")
     log(f"Scan finished in {fileops.clock(time.monotonic() - t0)}: {rep.looked:,} looked at, "
         f"{len(rep.new):,} new; {rep.stop_reason}.")
 
@@ -563,6 +583,9 @@ def run(src, history, ctx, log, progress, events):
                 known.append(line.key)
             else:
                 keep.append(line)
+        for line in rep.new:
+            if line.name.lower() in have and line.key:
+                log(f"Already in your folders, remembered instead of downloading: {line.name}")
         if known:
             history_add(history, known)
             rep.have = len(known)
@@ -570,12 +593,16 @@ def run(src, history, ctx, log, progress, events):
         rep.new = keep
 
     if not rep.new:
+        log("Nothing new to download.")
         return rep
 
     # 3. many more than usual? (for example a first run without a stop point)
     confirm = ctx.get("confirm")
     if confirm and ctx.get("bookmarks") and len(rep.new) > 300 and not full:
+        log(f"{len(rep.new):,} new files is more than usual: asking what to do.")
         answer = confirm(len(rep.new))
+        log({"all": "You chose to download them all.", "mark": "You chose to remember them without downloading."}
+            .get(answer, "You chose to stop."))
         if answer == "mark":
             history_add(history, [n.key for n in rep.new if n.key])
             log(f"Remembered {len(rep.new):,} files as downloaded without downloading them.")
@@ -620,6 +647,7 @@ def run(src, history, ctx, log, progress, events):
 
     def dl_line(line):
         if line.kind == "P":
+            log(f"Download · starting: {describe(line)}")
             current[0] = line.name
             rep.waiting_until = ""
             events.started(line.name)
@@ -627,8 +655,10 @@ def run(src, history, ctx, log, progress, events):
 
     def dl_other(line):
         if line.startswith("# "):
+            log(f"Download · already there, skipped: {line[2:].strip()}")
             return
         path = line.strip()
+        log(f"Download · saved: {path}")
         name = Path(path).name.lower()
         rep.done.append(path)
         done_names.add(name)
@@ -642,6 +672,7 @@ def run(src, history, ctx, log, progress, events):
         m = re.match(r"Failed to download (.+)$", text)
         if m:
             fname = Path(m.group(1).strip()).name
+            log(f"Download · failed: {fname} (tried again next time)")
             rep.failed.append(fname)
             failed_names.add(fname.lower())
             report()
@@ -652,18 +683,27 @@ def run(src, history, ctx, log, progress, events):
     cmd = build_command(exe, dl_src, history, "download", temp, keep_filter=keep_filter)
     log("Download: " + _safe_cmd(cmd))
     report()
+    log(f"Downloading {total:,} new file(s)…")
     runner2 = Runner(cmd, dl_line, dl_log, dl_other)
     code = runner2.run()
+    log("Download · gallery-dl was stopped: every new file was done." if runner2.ended_by_app else
+        f"Download · gallery-dl finished (exit code {code}).")
     jobs.check_stop()
     if not rep.done and not rep.failed and code not in (0, None) and not runner2.ended_by_app:
         reason = explain(runner2.errors)
         raise GdlError(reason or ("gallery-dl stopped with an error: " +
                                   (runner2.errors[-1] if runner2.errors else f"exit code {code}")))
     if o["history"] and history:  # make sure every finished file is remembered, however gallery-dl ended
-        history_add(history, [expected[n].key for n in done_names if n in expected and expected[n].key])
+        keys = [expected[n].key for n in done_names if n in expected and expected[n].key]
+        history_add(history, keys)
+        if keys:
+            log(f"{len(keys):,} downloaded file(s) are in the download history.")
     missing = [n for n in expected if n not in done_names and n not in failed_names]
     if missing and twitter:
-        log(f"{len(missing)} file(s) found by the scan weren't reached (removed from the page meanwhile?).")
+        log(f"{len(missing)} file(s) found by the scan weren't reached (removed from the page meanwhile?): "
+            + ", ".join(sorted(missing)[:50]) + ("…" if len(missing) > 50 else ""))
+    log(f"Done: {len(rep.done):,} downloaded, {len(rep.failed):,} failed, took "
+        f"{fileops.clock(time.monotonic() - t1)}.")
     return rep
 
 
@@ -688,8 +728,7 @@ def _log_line(log, level, text, line, rep, events):
     if m:
         rep.waiting_until = m.group(1)
         events.status(f"Waiting for the site's rate limit until {m.group(1)}")
-    if level in ("error", "critical", "warning"):
-        log(f"gallery-dl: {line}")
+    log(f"gallery-dl: {line}")
 
 
 def _merge_history(src, dst):
@@ -702,6 +741,12 @@ def _merge_history(src, dst):
         history_add(dst, entries)
     except sqlite3.Error:
         pass
+
+
+def _is_path_line(line):
+    """gallery-dl's "this is where the file goes" lines (also printed when nothing is downloaded)."""
+    t = line.strip()
+    return t.startswith("# ") or os.path.isabs(t) or bool(re.match(r"^[A-Za-z]:[\\/]", t))
 
 
 def _safe_cmd(cmd):
@@ -724,12 +769,16 @@ def mark_all(src, history, log, progress):
 
     def line(mark):
         count[0] += 1
+        log(f"Remembered: {mark.name}" + (f" (tweet {mark.tweet})" if mark.tweet else ""))
         if count[0] % 20 == 0:
             progress(0, 0, f"Remembering files: {count[0]:,} so far", eta=False)
 
-    runner = Runner(build_command(exe, src, history, "mark", temp), line,
-                    lambda n, lv, t, raw: log(f"gallery-dl: {raw}") if lv in ("error", "warning") else None)
+    cmd = build_command(exe, src, history, "mark", temp)
+    log("Mark all: " + _safe_cmd(cmd))
+    runner = Runner(cmd, line, lambda n, lv, t, raw: log(f"gallery-dl: {raw}"),
+                    lambda ln: None if _is_path_line(ln) else log(f"gallery-dl: {ln}"))
     code = runner.run()
+    log(f"gallery-dl ended (exit code {code}); {count[0]:,} files remembered.")
     jobs.check_stop()
     if code not in (0, None) and not count[0]:
         raise GdlError(explain(runner.errors) or "gallery-dl stopped with an error.")

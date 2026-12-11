@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QFileDialog
 import dialogs
 import fileops
 import gdl_engine as ge
+import gdl_log
 import gdl_store as gs
 import jobs
 import settings
@@ -96,6 +97,7 @@ def _ask(app, job, update):
     if not dialogs.ask(title, text, f"Download {size}", items=[(info["dest"], "destination")], note=note,
                        icon_name="download"):
         return
-    app.start(jobs.Job(f"Downloading gallery-dl {info['tag']}", ge.install, info, short="Downloading gallery-dl",
+    it = f"Downloading gallery-dl {info['tag']}"
+    app.start(jobs.Job(it, gdl_log.recorded(it, ge.install), info, short="Downloading gallery-dl",
                        done=lambda j: (app.toast("gallery-dl is ready.", "ok") if j.finished == "done" else None,
                                        changed())))

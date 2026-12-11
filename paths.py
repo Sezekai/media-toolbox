@@ -101,6 +101,8 @@ class Place:
 PLACES = [
     Place("data", "Settings, results, move log and logs", data_dir,
           note="Small files that must survive updates."),
+    Place("gdl_log", "Download history log", lambda: data_dir() / "Download history",
+          note="Everything each gallery-dl download did, a file per month. Kept for good."),
     Place("engine", "Duplicate engine (vdf-cli)", lambda: root() / "Models" / "vdf-cli",
           note="Downloaded when you install it. Its licence (AGPL) doesn't allow bundling."),
     Place("ffmpeg", "FFmpeg for the duplicate engine", lambda: root() / "Models" / "ffmpeg",
