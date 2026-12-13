@@ -613,11 +613,11 @@ def run(src, history, ctx, log, progress, events):
             import gdl_known as gk
             names = set()
             for f in answer[1]:
-                names |= gk.list_folder(f, progress, log)
-            found = [n for n in rep.new if n.name.lower() in names]
+                names |= gk.stems(gk.list_folder(f, progress, log))     # any extension: .jpeg for .jpg, .mp4 for .gif
+            found = [n for n in rep.new if gk.stem(n.name) in names]
             known.remember([n.key for n in found])
             rep.have += len(found)
-            rep.new = [n for n in rep.new if n.name.lower() not in names]
+            rep.new = [n for n in rep.new if gk.stem(n.name) not in names]
             log(f"{len(found):,} of the new files are already in those folders. They're remembered and skipped.")
             if len(rep.new) <= 300:
                 answer = "all"

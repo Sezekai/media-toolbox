@@ -238,18 +238,27 @@ def test_known_from_everywhere(tmp_path):
     hist = tmp_path / "h.sqlite3"
     ge.history_add(hist, [ge.twitter_entry(1, 1)])
     (tmp_path / "dl").mkdir()
-    (tmp_path / "dl" / "f2_1.jpg").write_text("1")
+    (tmp_path / "dl" / "media2_1.jpg").write_text("1")
     (tmp_path / "sorted").mkdir()
-    (tmp_path / "sorted" / "F3_1.JPG").write_text("1")
+    (tmp_path / "sorted" / "MEDIA3_1.JPG").write_text("1")
     k = gk.Known(hist, tmp_path / "dl", [tmp_path / "sorted"])
-    assert k.where("f1_1.jpg", "1", "1") == "history"
-    assert k.where("f2_1.jpg", "2", "1") == "download folder"
-    assert k.where("f3_1.jpg", "3", "1") == "your folders"
-    assert k.where("f4_1.jpg", "4", "1") is None
+    assert k.where("media1_1.jpg", "1", "1") == "history"
+    assert k.where("media2_1.jpg", "2", "1") == "download folder"
+    assert k.where("media3_1.jpg", "3", "1") == "your folders"
+    assert k.where("media4_1.jpg", "4", "1") is None
+    # any extension, any case: a .jpeg for a .jpg, an .mp4 for a .gif
+    (tmp_path / "sorted" / "GxT2a1Abc.jpeg").write_text("1")
+    (tmp_path / "sorted" / "gifname77.MP4").write_text("1")
+    (tmp_path / "sorted" / "1.jpeg").write_text("1")
+    k = gk.Known(hist, tmp_path / "dl", [tmp_path / "sorted"])
+    assert k.where("GxT2a1Abc.jpg", "5", "1") == "your folders"
+    assert k.where("gifname77.gif", "6", "1") == "your folders"
+    assert k.where("media2_1.png", "2", "1") == "download folder"
+    assert k.where("1.jpg", "7", "1") is None               # too short to mean the same file
     k.remember([ge.twitter_entry(4, 1)])
-    assert gk.Known(hist).where("f4_1.jpg", "4", "1") == "history"
+    assert gk.Known(hist).where("media4_1.jpg", "4", "1") == "history"
     k.forget([ge.twitter_entry(4, 1)])
-    assert gk.Known(hist).where("f4_1.jpg", "4", "1") is None
+    assert gk.Known(hist).where("media4_1.jpg", "4", "1") is None
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a wrapper script in place of gallery-dl.exe")

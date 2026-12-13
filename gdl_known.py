@@ -6,6 +6,10 @@ A file counts as downloaded when any of these knows it:
 - the download folder (by file name),
 - the folders you keep downloads in ("Also skip files already in"), subfolders included (by file name).
 
+Names are compared without their extension, any case: "GxT2a1.jpeg" in your folders counts for "GxT2a1.jpg", and a
+GIF you saved as "abc.mp4" counts for "abc.gif". Very short names (under 5 characters, like "1.jpg") are too common
+to mean the same file, so they don't count.
+
 Files found in a folder but not yet in the history are added to the history when a scan meets them, so they stay
 known after you move or delete them.
 
@@ -22,6 +26,18 @@ from pathlib import Path
 import paths
 
 SKIP_EXT = (".part", ".ini", ".db", ".json", ".txt", ".lnk", ".tmp")
+MIN_STEM = 5
+
+
+def stem(name):
+    """A file name without its extension, lower case: what names are compared by."""
+    n = os.path.basename(str(name or "")).lower()
+    base, dot, ext = n.rpartition(".")
+    return base if dot and base and 0 < len(ext) <= 5 else n
+
+
+def stems(names):
+    return {s for s in (stem(n) for n in names) if len(s) >= MIN_STEM}
 
 
 def _cache_dir():
@@ -111,10 +127,10 @@ class Known:
         import gdl_engine as ge
         self.history = history
         self.keys = history_keys(history)
-        self.folder_names = list_folder(download_folder, progress, log) if download_folder else set()
+        self.folder_names = stems(list_folder(download_folder, progress, log)) if download_folder else set()
         self.other_names = set()
         for f in folders:
-            self.other_names |= list_folder(f, progress, log)
+            self.other_names |= stems(list_folder(f, progress, log))
         self._entry = ge.twitter_entry
 
     def where(self, name, tweet=None, num=None, key=None):
@@ -123,10 +139,10 @@ class Known:
             key = self._entry(tweet, num or "1")
         if key and key in self.keys:
             return self.HISTORY
-        n = (name or "").lower()
-        if n and n in self.folder_names:
+        n = stem(name)
+        if len(n) >= MIN_STEM and n in self.folder_names:
             return self.FOLDER
-        if n and n in self.other_names:
+        if len(n) >= MIN_STEM and n in self.other_names:
             return self.FOLDERS
         return None
 
