@@ -82,6 +82,44 @@ def _single_instance():
     return server
 
 
+def _send_quit():
+    """--quit: ask the running copy to close properly (like closing its window: jobs are stopped the normal way and
+    everything is saved). Never opens a window; with nothing running it just exits."""
+    from PySide6.QtCore import QCoreApplication
+    _send_quit.app = QCoreApplication.instance() or QCoreApplication(sys.argv)   # sockets need one
+    sock = QLocalSocket()
+    sock.connectToServer(INSTANCE)
+    if not sock.waitForConnected(1500):
+        return 0
+    sock.write(b"quit")
+    sock.waitForBytesWritten(1500)
+    sock.waitForDisconnected(3000)
+    return 0
+
+
+def _listen(server, window):
+    """A second start says "show" (come forward) or "quit" (close properly, from --quit or Tether)."""
+    def incoming():
+        while server.hasPendingConnections():
+            conn = server.nextPendingConnection()
+            if conn is None:
+                return
+
+            def read(c=conn):
+                msg = bytes(c.readAll()).decode("ascii", "ignore").strip()
+                c.disconnectFromServer()
+                if msg == "quit":
+                    window.log("Asked to close (--quit).")
+                    window.quit_properly()
+                else:
+                    _bring_forward(window)
+            if conn.bytesAvailable() or conn.waitForReadyRead(1000):
+                read()
+            else:
+                conn.readyRead.connect(read)
+    server.newConnection.connect(incoming)
+
+
 def _bring_forward(window):
     if window.isMinimized():
         window.showNormal()
@@ -275,6 +313,14 @@ def selftest(out_dir):
 
 
 def main():
+    if "--quit" in sys.argv:
+        sys.exit(_send_quit())
+    if "--selftest-update-done" in sys.argv:
+        import update_ui
+        sys.exit(update_ui.selftest_update_done())
+    if "--selftest-update" in sys.argv:
+        import update_ui
+        sys.exit(update_ui.selftest_update())
     if "--selftest" in sys.argv:
         i = sys.argv.index("--selftest")
         out = sys.argv[i + 1] if len(sys.argv) > i + 1 else "selftest"
@@ -312,13 +358,10 @@ def main():
     theme.apply(app)
     window = build_window(safe_mode, early)
     window_ref.append(window)
-    server.newConnection.connect(lambda: (server.nextPendingConnection(), _bring_forward(window)))
+    _listen(server, window)
     window.instance_server = server
     import update_ui
-    import updater
-    updater.clean_up()
-    if updater.frozen() and updater.due():
-        QTimer.singleShot(4000, lambda: update_ui.check(window, quiet=True))
+    update_ui.start(window)
     last = settings.load().get("last_page", "silent")
     window.show_page(last if last in window.pages else "silent")
     window.show()

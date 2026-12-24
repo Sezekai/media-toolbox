@@ -77,9 +77,15 @@ Single letters work when you're not typing in a box.
 | 0 / 1 | Gallery: fit, or actual size |
 | Ctrl+Shift+I | Copy a debug report |
 
-## Download
+## Install and update
 
-Every push to `main` builds the program, tests it and publishes a numbered release: see [Releases](../../releases). The first time, download `MediaToolbox-v<version>-windows.zip` from the newest one and unzip it where you want the app. After that, **Settings › Updates** checks once a day and updates from inside the app (with progress), so there's nothing to download by hand.
+**Install:** download `MediaToolbox-v<version>-windows.zip` from the newest [release](../../releases) and unzip it where you want the app. It holds `Media Toolbox\App\MediaToolbox.exe`; the Models, Fingerprints and Cache folders are made beside `App`, and settings and logs live in `%LOCALAPPDATA%\Media Toolbox`.
+
+**Update:** press **Update**. The app checks a few seconds after it starts and twice a day while it's open (a message at the top, an **Update: X** chip in the status bar, and **Settings › About**). Update shows the version, size and what's new, downloads with full progress and Stop, checks the download (size, GitHub's SHA-256, every file, the version), then **Restart now** or **When I quit**: the app closes, the new version goes in place of the `App` folder and the app opens again. If anything goes wrong, the old version is put back and the app says why the next time it opens. Settings, models and files are outside `App`, so they're never touched. **Tether** can do the same from the phone (`app-info.json` beside the program; `MediaToolbox.exe --quit` closes a running copy properly).
+
+**By hand:** close the app and replace the `App` folder with the one from the zip. Versions before 2.11.0 only swapped `MediaToolbox.exe`, so 2.11.0 itself has to go in this way once.
+
+Updates follow [app-standards/updates](https://github.com/Sezekai/app-standards/blob/main/updates/UPDATES.md) (kit 1): `app_updater.py` and `tools/updates/` are copied from there unchanged, and every release passes the kit's update test (an old copy updates itself to the new release, and `--quit` closes a running copy and opens nothing) before it's published.
 
 ## Build and test it yourself
 

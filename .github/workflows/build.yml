@@ -90,10 +90,20 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ steps.version.outputs.version }}"
-          New-Item -ItemType Directory -Force -Path "package\Media Toolbox\App" | Out-Null
-          Copy-Item dist\MediaToolbox.exe "package\Media Toolbox\App\MediaToolbox.exe"
+          $pkg = "package\Media Toolbox\App"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item dist\MediaToolbox.exe "$pkg\MediaToolbox.exe"
+          # in-app and Tether updates (app-standards/updates/UPDATES.md): the swap script and the app's details
+          Copy-Item "tools\updates\apply-update.ps1" $pkg
+          $info = [ordered]@{ schema = 1; id = "media-toolbox"; name = "Media Toolbox"; version = $v; repo = "Sezekai/media-toolbox"; exe = "MediaToolbox.exe";
+            quitArg = "--quit"; windowsAsset = "-windows.zip"; androidAsset = ""; androidPackage = ""; processNames = @() }
+          [IO.File]::WriteAllText((Join-Path $pkg "app-info.json"), ($info | ConvertTo-Json))
           Compress-Archive -Path "package\Media Toolbox" -DestinationPath "MediaToolbox-v$v-windows.zip" -CompressionLevel Optimal
           Get-Item "MediaToolbox-v$v-windows.zip" | Format-Table Name, Length
+
+      - name: Test updating from inside the app, and --quit
+        shell: pwsh
+        run: ./tools/updates/test-update.ps1 -Package "package\Media Toolbox" -Zip "MediaToolbox-v${{ steps.version.outputs.version }}-windows.zip" -Version "${{ steps.version.outputs.version }}" -Exe "MediaToolbox.exe" -Prefix "MEDIATOOLBOX"
 
       - name: Write release notes
         shell: pwsh
@@ -102,10 +112,12 @@ jobs:
           @"
           Media Toolbox ${{ steps.version.outputs.version }}
 
-          First time: download the zip below and unzip it where you want the app (it holds
-          Media Toolbox\App\MediaToolbox.exe; the Models, Fingerprints and Cache folders are made beside App).
-          Already have it: Settings › Updates › Check now updates it from inside the app.
-          Settings and logs live in %LOCALAPPDATA%\Media Toolbox.
+          Install: unzip the zip below where you want the app (it holds Media Toolbox\App\MediaToolbox.exe; the
+          Models, Fingerprints and Cache folders are made beside App).
+          Update: press Update in the app (or in Tether). By hand: replace the App folder with the one in the zip.
+          Settings and logs live in %LOCALAPPDATA%\Media Toolbox, so an update never touches them.
+
+          $(if ("${{ steps.version.outputs.version }}" -eq "2.11.0") { "This is the last version you need to install by hand: close Media Toolbox, then replace your App folder (for example E:\Pictures\Media Toolbox\App) with the App folder from this zip. Versions before 2.11.0 only swap MediaToolbox.exe, so their Update button can't install this one properly. From now on, Update in the app (or in Tether) does everything." })
 
           What changed:
           $log

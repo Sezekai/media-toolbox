@@ -382,6 +382,11 @@ class StatusBar(QFrame):
         h.addWidget(self.pct)
         self.times = label("", "muted")
         h.addWidget(self.times)
+        self.update_btn = button("", "primary", icons.icon("download", theme.ON_ACCENT, 16))
+        self.update_btn.hide()
+        self._update_fn = None
+        self.update_btn.clicked.connect(lambda: self._update_fn and self._update_fn())
+        h.addWidget(self.update_btn)
         self.chip = GpuChip()
         h.addWidget(self.chip)
         self.next_btn = button("")
@@ -408,7 +413,14 @@ class StatusBar(QFrame):
         theme.on_change(self._recolour)
         self.refresh()
 
+    def update_chip(self, text, fn):
+        """"Update: X" (or "Restart to update to X") in the status bar; None hides it."""
+        self._update_fn = fn
+        self.update_btn.setText(text or "")
+        self.update_btn.setVisible(bool(text))
+
     def _recolour(self):
+        self.update_btn.setIcon(icons.icon("download", theme.ON_ACCENT, 16))
         self.pause_btn.setIcon(icons.icon("pause" if not self._paused() else "play", theme.TEXT, 16))
         self.stop_btn.setIcon(icons.icon("stop", theme.TEXT, 16))
         self.log_btn.setIcon(icons.icon("log", theme.SEC, 16))
@@ -947,12 +959,32 @@ class MainWindow(QMainWindow):
                 return True
         return False
 
-    def closeEvent(self, event):
+    def quit_properly(self):
+        """Close the way Quit does, without asking (--quit, Tether, Restart now): running jobs are stopped the
+        normal way (finished work is kept), then the window closes and everything is saved."""
+        self._quitting = True
         if self.queue.busy():
+            self.queue.stop()
+            waited = [0]
+
+            def wait():
+                waited[0] += 1
+                if self.queue.busy() and waited[0] < 120:      # up to 30 seconds for the job to stop
+                    QTimer.singleShot(250, wait)
+                else:
+                    self.close()
+            QTimer.singleShot(250, wait)
+        else:
+            self.close()
+
+    def closeEvent(self, event):
+        if self.queue.busy() and not getattr(self, "_quitting", False):
             if not dialogs.ask("Stop the running job and close?", f"{self.queue.current.title} is still running. "
                                "Work finished so far is kept.", "Stop and close", kind="danger"):
                 event.ignore()
                 return
+            self.queue.stop()
+        elif self.queue.busy():
             self.queue.stop()
         if not getattr(self, "reset_on_close", False):
             if self._maxed and self._normal_geometry is not None:
@@ -962,6 +994,11 @@ class MainWindow(QMainWindow):
         for page in self.pages.values():
             if hasattr(page, "closing"):
                 page.closing()
+        try:
+            import update_ui
+            update_ui.on_quit(self)     # an update waiting for "When I quit" goes in now
+        except Exception as exc:
+            self.log(f"The waiting update couldn't start: {exc}")
         logs.end_session()
         event.accept()
 

@@ -278,19 +278,22 @@ class SettingsPage(Page):
         _f, self.gdl_status = setting(left, "gallery-dl (GPL)", "", own, self.gdl_btn, elide=True)
         __import__("gdl_ui").on_change(self.refresh_gdl)
 
-        # ----- updates -----
-        group(left, "Updates")
-        self.auto_update = QCheckBox("Check once a day")
+        # ----- about: the version and updates -----
+        group(left, "About")
+        self.auto_update = QCheckBox("Check automatically")
+        self.auto_update.setToolTip("A few seconds after start-up, then twice a day while the app is open")
         self.auto_update.setChecked(saved.get("check_updates", True))
         self.auto_update.toggled.connect(lambda on: settings.save({"check_updates": on}))
-        check_btn = button("Check now")
+        check_btn = button("Check for updates")
         check_btn.clicked.connect(lambda: __import__("update_ui").check(self.app))
+        self.update_btn = button("Update", "primary")
+        self.update_btn.clicked.connect(lambda: __import__("update_ui").offer(self.app))
+        self.update_btn.hide()
         _f, self.update_note = setting(left, f"Version {version.__version__}",
-                                       "Updates download inside the app, so Windows doesn't stop them with a "
-                                       "\u201cprotected your PC\u201d warning.", self.auto_update, check_btn)
+                                       "Update downloads the new version, checks it, puts it in place of the program "
+                                       "and opens the app again. Settings, models and files aren't touched.",
+                                       self.auto_update, check_btn, self.update_btn)
 
-        # ----- about -----
-        group(left, "About")
         logs_btn = button("Open the logs folder", icon=icons.icon("folder", theme.TEXT, 16))
         logs_btn.clicked.connect(lambda: open_path(paths.logs_dir()))
         setting(left, f"Media Toolbox {version.__version__}", "One portable program. FFmpeg is bundled.", logs_btn)
@@ -329,11 +332,14 @@ class SettingsPage(Page):
             self.gdl_btn.setText("Check for an update")
         self.gdl_status.setToolTip(str(exe or ""))
 
-    def show_update(self, info):
-        if info["newer"]:
-            self.update_note.setText(f"Media Toolbox {info['version']} is available.")
+    def show_update(self, r):
+        if r.newer:
+            self.update_note.setText(f"Media Toolbox {r.version} is available.")
+            self.update_btn.setText(f"Update to {r.version}")
+            self.update_btn.show()
         else:
-            self.update_note.setText(f"You have the newest version. Checked just now.")
+            self.update_note.setText("You have the newest version. Checked just now.")
+            self.update_btn.hide()
 
     def shown(self):
         self.refresh_engine()
