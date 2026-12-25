@@ -782,6 +782,18 @@ class FolderChecklist(QWidget):
         self.tree.setUniformRowHeights(True)
         self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.tree.itemChanged.connect(self._item_changed)
+        if recursive:
+            # a second column: "Untick subfolders" beside each folder that has any
+            self.tree.setColumnCount(2)
+            self.tree.setHeaderLabels([title, ""])
+            hdr = self.tree.header()
+            hdr.setStretchLastSection(False)
+            hdr.setSectionResizeMode(0, QHeaderView.Stretch)
+            hdr.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+            self.tree.itemClicked.connect(self._clicked)
+            self.tree.setMouseTracking(True)
+            self.tree.itemEntered.connect(lambda item, col: self.tree.viewport().setCursor(
+                Qt.PointingHandCursor if col == 1 and item.childCount() else Qt.ArrowCursor))
         v.addWidget(self.tree, 1)
         self.empty = EmptyState("folder", empty_text, empty_button, empty_action)
         v.addWidget(self.empty, 1)
@@ -808,6 +820,7 @@ class FolderChecklist(QWidget):
             self.clear(f"This folder couldn't be read: {exc}")
             return
         self.tree.blockSignals(False)
+        self._sub_labels()
         self.tree.expandToDepth(0)
         has = self.tree.topLevelItemCount() > 0
         self.tree.setVisible(has)
@@ -843,6 +856,43 @@ class FolderChecklist(QWidget):
             yield it.value()
             it += 1
 
+    # ----- "Untick subfolders" -----
+    def _descendants(self, item):
+        stack = [item.child(i) for i in range(item.childCount())]
+        while stack:
+            node = stack.pop()
+            yield node
+            stack.extend(node.child(i) for i in range(node.childCount()))
+
+    def _sub_labels(self):
+        """Each folder with subfolders offers to untick them all (or tick them again when they all are)."""
+        if not self.recursive:
+            return
+        acc = QColor(theme.ACCENT)
+        self.tree.blockSignals(True)
+        for item in self._all_items():
+            if not item.childCount():
+                continue
+            any_ticked = any(d.checkState(0) == Qt.Checked for d in self._descendants(item))
+            item.setText(1, "Untick subfolders" if any_ticked else "Tick subfolders")
+            item.setForeground(1, acc)
+            item.setToolTip(1, "Leave out every folder inside this one, but keep this one" if any_ticked else
+                            "Tick every folder inside this one again")
+        self.tree.blockSignals(False)
+
+    def _clicked(self, item, column):
+        if column != 1 or not item.childCount():
+            return
+        tick = item.text(1) == "Tick subfolders"
+        self.tree.blockSignals(True)
+        for d in self._descendants(item):
+            d.setCheckState(0, Qt.Checked if tick else Qt.Unchecked)
+        if tick:
+            item.setCheckState(0, Qt.Checked)
+        self.tree.blockSignals(False)
+        self._sub_labels()
+        self._update_count()
+
     def _item_changed(self, item, _column):
         # Ticking or unticking a folder does the same to everything inside it.
         self.tree.blockSignals(True)
@@ -855,6 +905,7 @@ class FolderChecklist(QWidget):
                 child.setCheckState(0, state)
                 stack.append(child)
         self.tree.blockSignals(False)
+        self._sub_labels()
         self._update_count()
 
     def _set_all(self, checked):
@@ -862,6 +913,7 @@ class FolderChecklist(QWidget):
         for item in self._all_items():
             item.setCheckState(0, Qt.Checked if checked else Qt.Unchecked)
         self.tree.blockSignals(False)
+        self._sub_labels()
         self._update_count()
 
     def tick_all(self):
