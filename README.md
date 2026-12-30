@@ -85,7 +85,7 @@ Single letters work when you're not typing in a box.
 
 **By hand:** close the app and replace the `App` folder with the one from the zip. Versions before 2.11.0 only swapped `MediaToolbox.exe`, so 2.11.0 itself has to go in this way once.
 
-Updates follow [app-standards/updates](https://github.com/Sezekai/app-standards/blob/main/updates/UPDATES.md) (kit 1): `app_updater.py` and `tools/updates/` are copied from there unchanged, and every release passes the kit's update test (an old copy updates itself to the new release, and `--quit` closes a running copy and opens nothing) before it's published.
+Updates follow [app-standards/updates](https://github.com/Sezekai/app-standards/blob/main/updates/UPDATES.md) (kit 1.2; its Python updater file is 1.1, the newest there is): `app_updater.py` and `tools/updates/` are copied from there unchanged, and every release passes the kit's update test (an old copy updates itself to the new release, and `--quit` closes a running copy and opens nothing) before it's published.
 
 ## Build and test it yourself
 

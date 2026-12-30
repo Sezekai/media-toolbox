@@ -19,7 +19,7 @@ import dialogs
 import fileops
 import jobs
 import settings
-from app_updater import Cancelled, Config, Updater, UpdateError
+from app_updater import Cancelled, Config, Updater
 from version import __version__
 
 REPO = "Sezekai/media-toolbox"
@@ -223,10 +223,15 @@ def restart_now(app):
         if not dialogs.ask("Stop the running job and restart?", f"{app.queue.current.title} is still running. "
                            "Work finished so far is kept.", "Stop and restart", kind="danger"):
             return
+    # Quit only once the install has started (UPDATES.md). If it can't start, say why and stay open: the
+    # running job carries on, and the update stays ready to try again.
     try:
         updater(app.log).install(restart=True)
-    except UpdateError as exc:
-        dialogs.error("Couldn't update", str(exc))
+    except Exception as exc:  # UpdateError, or an OSError if PowerShell or the script can't be started
+        msg = str(exc) or exc.__class__.__name__
+        app.log(f"The update couldn't start: {msg}")
+        dialogs.error("Couldn't update", f"{msg}\n\nMedia Toolbox stays open, and the update is still ready: "
+                      "try Restart now again, or choose When I quit.")
         return
     _state["ready"] = None
     _state["on_quit"] = False
@@ -238,8 +243,8 @@ def on_quit(app):
     if _state["on_quit"] and _state["ready"]:
         try:
             updater(app.log).install(restart=False)
-        except UpdateError as exc:
-            app.log(f"The update couldn't start: {exc}")
+        except Exception as exc:  # UpdateError, or an OSError if PowerShell or the script can't be started
+            app.log(f"The update couldn't start: {str(exc) or exc.__class__.__name__}")
 
 
 # ----- the CI test hooks (UPDATES.md, rule 6) -----
