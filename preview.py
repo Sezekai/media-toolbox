@@ -59,6 +59,22 @@ def release_all():
             pass
 
 
+def stop_all():
+    """Stop anything playing (leaving a screen, hiding the window). Files stay open, so Play carries on."""
+    global _playing
+    if _playing is not None:
+        try:
+            _playing.stop() if isinstance(_playing, HoverPreview) else _playing.player.pause()
+        except (RuntimeError, AttributeError):
+            pass
+    _playing = None
+    if _hover is not None:
+        try:
+            _hover.stop()
+        except RuntimeError:
+            pass
+
+
 def _claim(player):
     """Stop whatever else is playing."""
     global _playing
@@ -181,9 +197,11 @@ class Player(QWidget):
         self._released = None
         self.player.setSource(QUrl.fromLocalFile(str(path)))
         self.player.setPosition(0)  # always from the beginning
-        if play:
+        if play and self.isVisible():
             _claim(self)
             self.player.play()
+        else:
+            self.player.pause()  # shows the first frame; nothing plays until you press Play
 
     def toggle(self):
         if not self.ok:

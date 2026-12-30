@@ -6,6 +6,7 @@ Small, everyday tools for your own videos and pictures, in one portable Windows 
 
 | Tool | What it's for |
 |---|---|
+| **Home** | Where the app opens: every tool below, grouped (Videos, Pictures, Folders, Downloads), with what it does. Click a card, or Tab to it and press Enter, to open it. The logo at the top of the rail comes back here. |
 | **Silent videos** | Finds videos with no sound (or, if you like, very quiet ones) in one or more folders, then moves the ones you tick to another folder. Every move can be undone. Shows each video's length (sort by it too) and has filters: rules like *Length shorter than 10 seconds* or *Size smaller than 5 MB*, matching all or any of them. **Tick all N** ticks everything you're looking at. Enter opens Gallery, T or the mouse's back button returns, and clicking the video plays or pauses it. |
 | **GIF maker** | Turns videos into GIFs. Each video can have its own timeframe, frame rate, width and file name; tick several to set them together. "Match each video" keeps every video's own frame rate and width. |
 | **Video thumbnails** | Chooses the picture File Explorer shows for a video: any frame from it, or any picture. Pick one per video, or for every ticked video at once (for example the frame 30% of the way in), then set them all. The video and sound are copied, not re-encoded, and each original goes to the Recycle Bin. MP4 and M4V show in File Explorer; MKV needs a thumbnail add-on such as Icaros. |
@@ -36,6 +37,8 @@ Drag folders or files from File Explorer onto any tool instead of choosing them:
 - Moves are shown for review first: untick a file to leave it, or change where it goes.
 - Nothing is downloaded without asking first, and the question says what, how big, and where it goes.
 - Long jobs show a progress bar, percentage, time elapsed and time left. Downloads also show MB and MB/s. Long jobs can be paused or stopped, and new jobs wait in a queue.
+
+Nothing plays by itself. Videos open paused on their first frame (Compare videos, and the video viewer in Gallery) and play only when you press Play or Space. Leaving a screen stops whatever was playing there. Hover previews still play silently while the pointer rests on a video's picture; turn them off in Settings.
 
 ## Where things live
 

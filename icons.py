@@ -97,6 +97,10 @@ def _draw(name, colour, size):
         dot(8, 12)
         dot(9.8, 8)
         dot(14.2, 8)
+    elif name == "home":         # a house
+        line((3.5, 11), (12, 4), (20.5, 11))
+        line((6, 9.2), (6, 19.5), (18, 19.5), (18, 9.2))
+        line((10, 19.5), (10, 14.5), (14, 14.5), (14, 19.5))
     elif name == "settings":     # gear
         ring(12, 12, 3)
         for i in range(8):

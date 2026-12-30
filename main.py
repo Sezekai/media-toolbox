@@ -26,6 +26,7 @@ import settings
 import theme
 import version
 from app_pages import LookPage, SettingsPage
+from home_page import HomePage
 from cover_page import CoverPage
 from compare_page import ComparePage
 from image_compare_page import ImageComparePage
@@ -42,6 +43,7 @@ from tool_pages import CopyPage, SilentPage, WebpPage, ZipPage
 from widgets import Banner, button
 
 TOOLS = [
+    ("home", "Home", "Home", "home", HomePage),
     ("silent", "Silent videos", "Silent", "silent", SilentPage),
     ("gif", "GIF maker", "GIF", "gif", GifPage),
     ("cover", "Video thumbnails", "Thumbnail", "cover", CoverPage),
@@ -362,8 +364,7 @@ def main():
     window.instance_server = server
     import update_ui
     update_ui.start(window)
-    last = settings.load().get("last_page", "silent")
-    window.show_page(last if last in window.pages else "silent")
+    window.show_page("home")  # the app always opens on Home
     window.show()
     code = app.exec()
     logs.close_native_log()

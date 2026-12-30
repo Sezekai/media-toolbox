@@ -175,6 +175,9 @@ class Rail(QFrame):
         v.setContentsMargins(4, 8, 4, 8)
         v.setSpacing(2)
         self.logo = LogoTile()
+        self.logo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.logo.setToolTip(f"Media Toolbox {version.__version__} · Home")
+        self.logo.mousePressEvent = lambda _e: window.show_page("home") if "home" in window.pages else None
         v.addWidget(self.logo, 0, Qt.AlignHCenter)
         v.addSpacing(8)
         self.buttons = {}
@@ -194,7 +197,7 @@ class Rail(QFrame):
         b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         b.setIconSize(QSize(theme.RAIL_ICON, theme.RAIL_ICON))
         b.setFixedWidth(56)
-        b.setMinimumHeight(48)
+        b.setMinimumHeight(44)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setFocusPolicy(Qt.NoFocus)  # the rail is reached with its keys and the mouse; Tab stays in the screen
         b.setProperty("icon_name", icon_name)
@@ -206,6 +209,16 @@ class Rail(QFrame):
         self.buttons[key] = b
         self.dots[key] = dot
         return b
+
+    def resizeEvent(self, event):
+        """Labels under the icons when they all fit; icons alone (names in tooltips) when the window is short."""
+        super().resizeEvent(event)
+        need = 8 + 36 + 8 + len(self.buttons) * (44 + 2) + 8
+        style = Qt.ToolButtonTextUnderIcon if self.height() >= need else Qt.ToolButtonIconOnly
+        for b in self.buttons.values():
+            if b.toolButtonStyle() != style:
+                b.setToolButtonStyle(style)
+                b.setMinimumHeight(44 if style == Qt.ToolButtonTextUnderIcon else 30)
 
     def set_active(self, key):
         for k, b in self.buttons.items():
@@ -668,6 +681,7 @@ class MainWindow(QMainWindow):
         self.current_key = None
         self.panels_hidden = False
         self._previous_key = None
+        self.tool_list = tools  # Home lists them
         self._build(tools, bottom)
         dialogs.set_host(self.root)
         from keys_popup import KeysPopup
@@ -765,6 +779,11 @@ class MainWindow(QMainWindow):
             old = self.pages.get(self.current_key)
             if old is not None and hasattr(old, "hidden"):
                 old.hidden()  # e.g. Compare pauses its videos when you leave it
+            try:
+                import preview
+                preview.stop_all()  # nothing keeps playing on a screen you've left
+            except Exception:
+                pass
         self.current_key = key
         self.stack.setCurrentWidget(self.pages[key].parentWidget())
         self.rail.set_active(key)

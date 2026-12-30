@@ -650,8 +650,7 @@ class ComparePage(Page):
         self._load_players()
         self.listen(ba if ba is not None else bv, quiet=True)
         self._decision_changed()
-        self.seek(0)
-        self.play()
+        self.seek(0)  # paused on the first frames: nothing plays until you press Play (or Space)
 
     def _clear(self, text=None):
         self.pause()
@@ -742,8 +741,8 @@ class ComparePage(Page):
         return T - self.offsets[k]
 
     def play(self):
-        if not self.players:
-            return
+        if not self.players or not self.isVisible():
+            return  # never plays while this screen isn't the one showing
         self._ensure_sources()
         if self.T >= self.span() - 0.05:
             self.T = 0.0

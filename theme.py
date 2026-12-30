@@ -277,6 +277,11 @@ def stylesheet():
     QToolButton#railbtn:focus {{ border: {ow}px solid {OUTLINE}; padding: {max(0, 5 - ow)}px 0px {max(0, 4 - ow)}px 0px; }}
 
     QFrame#toolbar, QFrame#panel, QFrame#card {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
+    QFrame#homecard {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
+    QFrame#homecard:hover {{ background: {RAISED}; border: 1px solid {LINE2}; }}
+    QFrame#homecard:focus {{ border: {ow}px solid {OUTLINE}; }}
+    QLabel#homebadge {{ background: {RAISED2}; border-radius: {rp}px; }}
+    QScrollArea#homescroll, QScrollArea#homescroll > QWidget > QWidget {{ background: transparent; }}
     QFrame#tile {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: {rp}px; }}
     QFrame#tile[chosen="true"] {{ border: {ow}px solid {OUTLINE}; }}
     QFrame#copy {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: {rp}px; }}

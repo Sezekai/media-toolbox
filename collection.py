@@ -777,7 +777,7 @@ class Gallery(QWidget):
         self.zoom_row.setVisible(not is_video)
         if is_video and self.player is not None and self.player.ok:
             self.stack.setCurrentWidget(self.player)
-            self.player.load(item["path"])
+            self.player.load(item["path"], play=False)  # nothing plays by itself
         else:
             self.stack.setCurrentWidget(self.stage)
             self._load_picture(item)
