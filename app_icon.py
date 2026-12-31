@@ -99,7 +99,7 @@ def _gradient(big, stops, angle):
 
 def logo_image(size, stops=None, angle=ANGLE):
     """The logo on its own: the mark filled with the gradient, with a soft shadow, filling the whole size.
-    Used for the app's icon (Explorer, taskbar, window) and, in the theme's accent, at the top of the rail."""
+    Used for the app's icon (Explorer, taskbar, window)."""
     stops = [tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) if isinstance(c, str) else c
              for c in (stops or STOPS)]
     if len(stops) == 1:

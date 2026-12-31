@@ -85,7 +85,7 @@ class Timeline(QWidget):
             xs, xe = self._x(self.start), self._x(self.end)
             p.setBrush(QColor(theme.TINT_PILL))
             p.drawRect(QRectF(xs, top, max(1.0, xe - xs), bottom - top))
-            p.setPen(QPen(QColor(theme.ACCENT), 3))
+            p.setPen(QPen(QColor(theme.accent_of(self)), 3))
             for x in (xs, xe):
                 p.drawLine(int(x), top - 3, int(x), bottom + 3)
         p.setPen(QColor(theme.FAINT))
@@ -568,7 +568,7 @@ class GifPage(ToolPage):
         self.own_width.setText(str(width))
         own = bool(item.get("own"))
         for e in (self.own_fps, self.own_width):
-            e.setStyleSheet(f"color: {theme.ACCENT};" if own else "")  # own values show in the accent
+            e.setStyleSheet(f"color: {theme.accent_of(self)};" if own else "")  # own values show in the accent
         self.use_defaults.setVisible(own)
         info = item.get("info") or {}
         if own:
@@ -648,7 +648,7 @@ class GifPage(ToolPage):
                 vals = {v[n] for v in values}
                 edit.setText("" if len(vals) > 1 else (f"{vals.pop():g}" if n == 0 else str(vals.pop())))
                 edit.setPlaceholderText(MIXED)
-                edit.setStyleSheet(f"color: {theme.ACCENT};" if all(owns) else "")
+                edit.setStyleSheet(f"color: {theme.accent_of(self)};" if all(owns) else "")
         self.refresh_buttons()
 
     def _apply_selection(self):

@@ -48,13 +48,13 @@ def check_stop():
 class Job:
     def __init__(self, title, fn, *args, done=None, failed=None, short=None, own_log=False, gpu=None, page=None,
                  **kwargs):
-        self.title = title              # "Converting GIFs": the status bar's job name
-        self.short = short or title     # the title-bar pill's label
+        self.title = title              # "Converting GIFs": the job's name
+        self.short = short or title     # the job pill's label
         self.fn, self.args, self.kwargs = fn, args, kwargs
         self.on_done, self.on_failed = done, failed
         self.own_log = own_log          # long jobs get their own log file
         self.gpu = gpu                  # None: no chip; "gpu" or "cpu": show which is in use
-        self.page = page                # the tool that started it (for the rail and messages)
+        self.page = page                # the tool that started it (the job pill takes its colour and opens it)
         self.lock = threading.Lock()
         self.stop_requested = False
         self.processes = []

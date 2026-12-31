@@ -397,7 +397,7 @@ class TintDelegate(QStyledItemDelegate):
                 cols = 1
             last = index.column() == cols - 1
             right = (view.viewport().width() if last and view is not None else r.right() + 1)
-            colour = QColor(theme.OUTLINE)
+            colour = QColor(theme.outline_of(view))
             ow = theme.OUTLINE_W
             painter.save()
             painter.fillRect(QRect(left, r.top(), right - left, ow), colour)
@@ -482,7 +482,7 @@ class Ticking(QObject):
         on big duplicate results."""
         from PySide6.QtGui import QBrush, QColor
         ticked = item.checkState(0) == Qt.Checked
-        brush = QBrush(QColor(theme.TINT_TICK)) if ticked else QBrush()
+        brush = QBrush(QColor(theme.tint_of(self.tree))) if ticked else QBrush()
         was = self.tree.blockSignals(True)
         try:
             for c in range(self.tree.columnCount()):
@@ -528,16 +528,23 @@ class Page(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(theme.GAP)
+        # The screen's name in Doto (lower case, like a readout), what it does underneath (DESIGN.md, "Type").
         self.header = QWidget()
         head = QHBoxLayout(self.header)
-        head.setContentsMargins(2, 0, 0, 0)
+        head.setContentsMargins(0, 0, 0, 4)
         head.setSpacing(12)
-        head.addWidget(label(self.title, "title"))
+        names = QVBoxLayout()
+        names.setSpacing(2)
+        self.title_label = label(self.title.lower(), "screen")
+        names.addWidget(self.title_label)
         self.subtitle_label = ElidedLabel(self.subtitle)
-        head.addWidget(self.subtitle_label, 1)
+        self.subtitle_label.setVisible(bool(self.subtitle))
+        names.addWidget(self.subtitle_label)
+        head.addLayout(names, 1)
         self.header_right = QHBoxLayout()
         self.header_right.setSpacing(theme.GAP)
         head.addLayout(self.header_right)
+        head.setAlignment(self.header_right, Qt.AlignBottom)
         outer.addWidget(self.header)
         self.banners = QVBoxLayout()
         self.banners.setSpacing(theme.GAP)
@@ -868,7 +875,7 @@ class FolderChecklist(QWidget):
         """Each folder with subfolders offers to untick them all (or tick them again when they all are)."""
         if not self.recursive:
             return
-        acc = QColor(theme.ACCENT)
+        acc = QColor(theme.accent_of(self.tree))
         self.tree.blockSignals(True)
         for item in self._all_items():
             if not item.childCount():

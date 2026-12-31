@@ -76,7 +76,7 @@ class Canvas(QWidget):
         self._pts = []
         self._before = None
         self._mouse = None
-        self.colour = QColor(theme.ACCENT)
+        self.colour = QColor(theme.accent_of(self))
 
     # ----- the picture and the selection -----
     def set_picture(self, img, orig, mask=None, keep_view=False):

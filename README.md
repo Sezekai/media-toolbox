@@ -2,11 +2,13 @@
 
 Small, everyday tools for your own videos and pictures, in one portable Windows program.
 
+**How it looks (2.13):** black with a faint dot grid, screen names in a dot-matrix font, and two rows of tabs at the top: Home and the four groups (Videos, Pictures, Folders, Downloads), then the open group's tools. Each group has its colour, and everything belonging to it wears it, from its tab to the ticks, selected rows and progress inside its tools. The running job is always in the pill at the top, with its progress, percentage, time elapsed and time left; click it to go to that tool. File lists are compact so you see as many rows as possible. The look before 2.13 is saved on the Look screen as "Media Toolbox 2.12".
+
 ## What it does
 
 | Tool | What it's for |
 |---|---|
-| **Home** | Where the app opens: every tool below, grouped (Videos, Pictures, Folders, Downloads), with what it does. Click a card, or Tab to it and press Enter, to open it. The logo at the top of the rail comes back here. |
+| **Home** | Where the app opens: every tool below, grouped (Videos, Pictures, Folders, Downloads), with what it does. Click a tile, or Tab to it and press Enter, to open it. |
 | **Silent videos** | Finds videos with no sound (or, if you like, very quiet ones) in one or more folders, then moves the ones you tick to another folder. Every move can be undone. Shows each video's length (sort by it too) and has filters: rules like *Length shorter than 10 seconds* or *Size smaller than 5 MB*, matching all or any of them. **Tick all N** ticks everything you're looking at. Enter opens Gallery, T or the mouse's back button returns, and clicking the video plays or pauses it. |
 | **GIF maker** | Turns videos into GIFs. Each video can have its own timeframe, frame rate, width and file name; tick several to set them together. "Match each video" keeps every video's own frame rate and width. |
 | **Video thumbnails** | Chooses the picture File Explorer shows for a video: any frame from it, or any picture. Pick one per video, or for every ticked video at once (for example the frame 30% of the way in), then set them all. The video and sound are copied, not re-encoded, and each original goes to the Recycle Bin. MP4 and M4V show in File Explorer; MKV needs a thumbnail add-on such as Icaros. |
@@ -64,10 +66,10 @@ Single letters work when you're not typing in a box.
 
 | Key | Does |
 |---|---|
-| K | Open or close the keyboard shortcuts popup (also Keys in the rail; Esc or a click outside closes it) |
+| K | Open or close the keyboard shortcuts popup (also the keyboard button in the top bar; Esc or a click outside closes it) |
 | S | Settings |
 | L | Open or close the log |
-| M | Hide or show the side rail |
+| M | Hide or show the tabs (groups and tools) |
 | H | Hide toolbars and side panels |
 | F or F11 | Full screen |
 | / or Ctrl+F | Go to the filter box |
@@ -84,7 +86,7 @@ Single letters work when you're not typing in a box.
 
 **Install:** download `MediaToolbox-v<version>-windows.zip` from the newest [release](../../releases) and unzip it where you want the app. It holds `Media Toolbox\App\MediaToolbox.exe`; the Models, Fingerprints and Cache folders are made beside `App`, and settings and logs live in `%LOCALAPPDATA%\Media Toolbox`.
 
-**Update:** press **Update**. The app checks a few seconds after it starts and twice a day while it's open (a message at the top, an **Update: X** chip in the status bar, and **Settings › About**). Update shows the version, size and what's new, downloads with full progress and Stop, checks the download (size, GitHub's SHA-256, every file, the version), then **Restart now** or **When I quit**: the app closes, the new version goes in place of the `App` folder and the app opens again. If anything goes wrong, the old version is put back and the app says why the next time it opens. Settings, models and files are outside `App`, so they're never touched. **Tether** can do the same from the phone (`app-info.json` beside the program; `MediaToolbox.exe --quit` closes a running copy properly).
+**Update:** press **Update**. The app checks a few seconds after it starts and twice a day while it's open (a message at the top, an **Update: X** button in the top bar, and **Settings › About**). Update shows the version, size and what's new, downloads with full progress and Stop, checks the download (size, GitHub's SHA-256, every file, the version), then **Restart now** or **When I quit**: the app closes, the new version goes in place of the `App` folder and the app opens again. If anything goes wrong, the old version is put back and the app says why the next time it opens. Settings, models and files are outside `App`, so they're never touched. **Tether** can do the same from the phone (`app-info.json` beside the program; `MediaToolbox.exe --quit` closes a running copy properly).
 
 **By hand:** close the app and replace the `App` folder with the one from the zip. Versions before 2.11.0 only swapped `MediaToolbox.exe`, so 2.11.0 itself has to go in this way once.
 

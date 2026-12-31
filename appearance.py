@@ -14,6 +14,7 @@ import paths
 THEME_VERSION = 1
 
 BACKGROUNDS = {
+    "dotmatrix": {"name": "Dot matrix", "ground": "#000000", "rail": "#000000", "panel": "#0b0b0b", "raised": "#161616", "raised2": "#242424", "field": "#060606", "line": "#232323", "line2": "#454545", "text": "#f2f2f2", "sec": "#ababab", "faint": "#8a8a8a", "stage": "#000000"},
     "obsidian": {"name": "Obsidian", "ground": "#0a0a0b", "rail": "#060607", "panel": "#111113", "raised": "#19191c", "raised2": "#232327", "field": "#070708", "line": "#212125", "line2": "#2e2e33", "text": "#ececee", "sec": "#a0a0a7", "faint": "#7d7d84", "stage": "#040405"},
     "carbon": {"name": "Carbon", "ground": "#0e0f10", "rail": "#0a0b0c", "panel": "#151618", "raised": "#1d1f22", "raised2": "#27292d", "field": "#0a0b0c", "line": "#25272b", "line2": "#33363b", "text": "#eaecee", "sec": "#9fa4aa", "faint": "#7d8188", "stage": "#070808"},
     "graphite": {"name": "Graphite", "ground": "#111214", "rail": "#0d0e10", "panel": "#18191c", "raised": "#202226", "raised2": "#2a2c31", "field": "#0d0e10", "line": "#2a2c31", "line2": "#383b42", "text": "#e8eaed", "sec": "#9aa0a8", "faint": "#80858d", "stage": "#0a0b0c"},
@@ -30,7 +31,7 @@ BACKGROUNDS = {
     "linen": {"name": "Linen", "ground": "#f2efe9", "rail": "#e9e4db", "panel": "#faf8f4", "raised": "#ffffff", "raised2": "#ece7de", "field": "#ffffff", "line": "#ddd6ca", "line2": "#cbc2b3", "text": "#25211b", "sec": "#5f574c", "faint": "#776f64", "stage": "#e4ded3"},
 }
 
-BG_LABELS = [("ground", "Ground"), ("rail", "Side rail"), ("panel", "Panels"), ("raised", "Buttons"),
+BG_LABELS = [("ground", "Ground"), ("rail", "Top bar and tabs"), ("panel", "Panels"), ("raised", "Buttons"),
              ("raised2", "Hover and selected"), ("field", "Fields and lists"), ("line", "Lines"),
              ("line2", "Strong lines"), ("text", "Text"), ("sec", "Secondary text"), ("faint", "Faint text"),
              ("stage", "Image area")]
@@ -38,6 +39,7 @@ STATE_LABELS = [("ok", "Success"), ("warn", "Warning"), ("danger", "Danger")]
 DEFAULT_STATES = {"ok": "#52d39a", "warn": "#f2b64c", "danger": "#f0616d"}
 
 ACCENTS = {
+    "white": {"name": "White", "stops": ["#f2f2f2"]},
     "limeTeal": {"name": "Lime → Teal", "stops": ["#b6f05a", "#2fd6b4"]},
     "violetBlue": {"name": "Violet → Blue", "stops": ["#a497ff", "#74a0ff"]},
     "violetPink": {"name": "Violet → Pink", "stops": ["#b08cff", "#ff7ab6"]},
@@ -61,6 +63,7 @@ ACCENTS = {
 }
 
 CORNERS = {
+    "pill": {"name": "Pill", "control": 14, "panel": 16},
     "square": {"name": "Square", "control": 2, "panel": 3},
     "sharp": {"name": "Sharp", "control": 4, "panel": 6},
     "standard": {"name": "Standard", "control": 6, "panel": 10},
@@ -68,7 +71,7 @@ CORNERS = {
     "round": {"name": "Round", "control": 12, "panel": 18},
 }
 DENSITY = {
-    "compact": {"name": "Compact", "control": 28, "row": 24},
+    "compact": {"name": "Compact", "control": 28, "row": 23},
     "comfortable": {"name": "Comfortable", "control": 32, "row": 28},
     "roomy": {"name": "Roomy", "control": 36, "row": 32},
 }
@@ -83,19 +86,33 @@ def _bg(key):
     return b
 
 
+# The look since 2.13 (DESIGN.md): black with a dot grid, white for the main button, pill-shaped controls,
+# compact lists and Figtree. The tool groups bring their own colours (tool_groups.py).
 DEFAULT_THEME = {
     "version": THEME_VERSION,
     "name": "Default",
-    "background": _bg("obsidian"),
+    "background": _bg("dotmatrix"),
     "states": dict(DEFAULT_STATES),
-    "accent": {"stops": list(ACCENTS["limeTeal"]["stops"]), "angle": 90, "onAccent": "auto"},
-    "font": {"family": "Inter", "size": 13},
-    "corners": {"control": 6, "panel": 10},
-    "density": {"control": 28, "row": 24},
+    "accent": {"stops": list(ACCENTS["white"]["stops"]), "angle": 90, "onAccent": "auto"},
+    "font": {"family": "Figtree", "size": 13},
+    "corners": {"control": 14, "panel": 16},
+    "density": {"control": 28, "row": 23},
     "buttons": {"style": "flat"},
     "outline": {"colour": "", "width": 2},   # focus rings and the selected item's outline; "" = the accent
     "highlight": {"colour": ""},             # the tint behind selected, ticked and chosen things; "" = the accent
 }
+
+# The look before 2.13, saved as a theme so it is one click away.
+PREVIOUS_THEME = {
+    **DEFAULT_THEME,
+    "name": "Media Toolbox 2.12",
+    "background": _bg("obsidian"),
+    "accent": {"stops": list(ACCENTS["limeTeal"]["stops"]), "angle": 90, "onAccent": "auto"},
+    "font": {"family": "Inter", "size": 13},
+    "corners": {"control": 6, "panel": 10},
+    "density": {"control": 28, "row": 24},
+}
+LOOK = 3  # bumped when the default look changes, so everyone moves to it once (their old look is kept as a theme)
 
 # Version 1's look, saved as a theme so it is one click away.
 CLASSIC_THEME = {
@@ -240,11 +257,28 @@ def _store_file():
 def load_store():
     data = fileops.read_json(_store_file(), None)
     if not isinstance(data, dict):
-        data = {"current": dict(DEFAULT_THEME), "active": "Default", "saved": [dict(CLASSIC_THEME)]}
+        data = {"current": dict(DEFAULT_THEME), "active": "Default", "look": LOOK,
+                "saved": [dict(PREVIOUS_THEME), dict(CLASSIC_THEME)]}
     data["current"] = normalize(data.get("current"))
     data["saved"] = [normalize(t) for t in data.get("saved", []) if isinstance(t, dict)]
     data.setdefault("active", None)
+    if data.get("look") != LOOK:
+        _move_to_new_look(data)
     return data
+
+
+def _move_to_new_look(data):
+    """Once, when the default look changes: switch to it, keeping the look you had as a saved theme."""
+    old = data["current"]
+    keep = [dict(PREVIOUS_THEME)] if same_look(old, PREVIOUS_THEME) else [{**old, "name": "My look before 2.13"},
+                                                                           dict(PREVIOUS_THEME)]
+    for t in keep:
+        if not any(same_look(t, s) for s in data["saved"]):
+            data["saved"].insert(0, normalize(t))
+    data["current"] = normalize(DEFAULT_THEME)
+    data["active"] = "Default"
+    data["look"] = LOOK
+    save_store(data)
 
 
 def save_store(store):

@@ -63,7 +63,7 @@ def test_clock_and_sizes():
 
 def test_default_theme_and_contrast():
     t = appearance.normalize(appearance.DEFAULT_THEME)
-    assert t["font"]["family"] == "Inter"
+    assert t["font"]["family"] == "Figtree" and t["background"]["ground"] == "#000000"
     assert appearance.on_accent_contrast(t) >= 4.5
     wild = appearance.normalize({"font": {"size": 99}, "corners": {"control": -5}})
     assert 11 <= wild["font"]["size"] <= 16 and wild["corners"]["control"] >= 0

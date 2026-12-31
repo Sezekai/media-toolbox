@@ -1,9 +1,9 @@
 # Design guideline
 
 > **Copy for Media Toolbox.** The suite's design from Sezekai/app-standards, with this app's own changes:
+> - **Since 2.13 the look is "Dot matrix with group colours":** black with a dot grid, Doto headings, Figtree text, pill-shaped controls, two rows of tabs at the top instead of the rail, the running job in a pill in the top bar instead of the status bar, and a colour for each group of tools. The sections from "Default look" to "The running job" describe it.
 > - The Duplicate videos screen keeps three columns and its copy cards; only colours and the Best copy tag follow this file.
-> - No count badges on the rail.
-> - Saved theme "Media Toolbox classic" keeps version 1's look (Graphite, blue accent, Satoshi).
+> - Saved themes: "Media Toolbox 2.12" (the look before 2.13) and "Media Toolbox classic" (version 1's look).
 
 Version 1 (November 2026). How every new app looks. Its partner, STANDARDS.md, covers how the app behaves (files, data, progress rules, keyboard, settings). Each topic lives in only one of the two files; if anything ever seems to disagree, **STANDARDS.md wins**.
 
@@ -19,55 +19,76 @@ These rules are for **new apps**, and for existing apps only when the owner deci
 
 ## Default look
 
+Since 2.13 the look is "Dot matrix with group colours", picked from twelve options on a mock-up page.
+
 | Part | Default |
 | --- | --- |
-| Background | Obsidian (neutral near-black) |
-| Accent | Lime → Teal gradient (`#b6f05a` → `#2fd6b4`, 90°) |
-| Font | Inter, 13 px |
-| Corners | Standard: 6 px on controls, 10 px on panels |
-| Density | Compact: 28 px controls, 24 px rows |
+| Background | Dot matrix: black with a faint dot every 16 px |
+| Accent | White (`#f2f2f2`): the main button, focus rings, and anything outside the tool groups |
+| Group colours | Videos `#ff9f4a`, Pictures `#7fd3ff`, Folders `#a6f070`, Downloads `#ff8fc7` (see Groups) |
+| Font | Figtree, 13 px; headings in Doto |
+| Corners | Pill: 14 px on controls (so 28 px controls are fully round), 16 px on panels |
+| Density | Compact: 28 px controls, 23 px rows |
 | Buttons | Flat |
 
-Every one of these can be changed on the app's Appearance screen (see Appearance) and saved as a theme. Themes move between apps as theme files.
+Background, accent, font, corners and density can be changed on the Look screen and saved as a theme; the
+look before 2.13 is saved there as "Media Toolbox 2.12". The tab bar, the group colours, Doto headings and the
+dot grid belong to the app and stay whatever the theme.
 
 ## Colour tokens
 
-Every colour on screen comes from one of these tokens. Nothing else is hard-coded, except the black labels drawn over images and the category colours below.
+Every colour on screen comes from one of these tokens or from the group colours. Nothing else is hard-coded,
+except the black labels drawn over images.
 
-| Token | Job | Obsidian |
+| Token | Job | Dot matrix |
 | --- | --- | --- |
-| `ground` | Window and title bar background | `#0a0a0b` |
-| `rail` | Side rail | `#060607` |
-| `panel` | Panels, status bar, drawers | `#111113` |
-| `raised` | Buttons, cards, chips | `#19191c` |
-| `raised2` | Hover, selected segment, progress track | `#232327` |
-| `field` | Text boxes, lists, tables | `#070708` |
-| `line` | Borders and dividers | `#212125` |
-| `line2` | Stronger borders, checkbox edges | `#2e2e33` |
-| `text` | Main text | `#ececee` |
-| `sec` | Secondary text, labels | `#a0a0a7` |
-| `faint` | Hints, placeholders, metadata | `#7d7d84` |
-| `stage` | Behind images and videos | `#040405` |
+| `ground` | Window background (the dot grid is drawn on it) | `#000000` |
+| `rail` | Top bar and tabs | `#000000` |
+| `panel` | Panels, Home tiles, the job pill, drawers | `#0b0b0b` |
+| `raised` | Buttons, chips | `#161616` |
+| `raised2` | Hover, selected segment, unlit progress dots | `#242424` |
+| `field` | Text boxes, lists, tables | `#060606` |
+| `line` | Borders and dividers | `#232323` |
+| `line2` | Stronger borders, tick-box edges | `#454545` |
+| `text` | Main text | `#f2f2f2` |
+| `sec` | Secondary text, labels | `#ababab` |
+| `faint` | Hints, placeholders, metadata, column headers | `#8a8a8a` |
+| `stage` | Behind images and videos | `#000000` |
 | `ok` / `warn` / `danger` | Success, warning, danger | `#52d39a` / `#f2b64c` / `#f0616d` |
-| accent stops | 1 to 4 colours and an angle | `#b6f05a`, `#2fd6b4`, 90° |
+| accent stops | 1 to 4 colours and an angle | `#f2f2f2` |
 
 Derived values:
 
-- **Gradient (`grad`):** drawn from the stops. With one stop, it's a solid colour.
-- **Text on the accent (`on-acc`):** dark (`#0b0c0f`) or white, whichever has the better contrast against every stop. It can be pinned to dark or light.
-- **Tints:** for selection and hover, the accent is mixed into the surface. About 9% for the selected row, 13% for ticked rows, 20% for active pills.
-- **Contrast:** text, secondary text and faint text all stay at **4.5:1 or above** on `panel`. Every preset is checked against this.
+- **Text on the accent (`on-acc`):** dark (`#0b0c0f`) or white, whichever reads better on every stop.
+- **Tints:** for selection and ticks, the group's colour (or the accent) is mixed into the surface, about 16%.
+- **Dot grid:** `text` mixed 11% into `ground` (16% on light grounds).
+- **Contrast:** text, secondary text and faint text stay at 4.5:1 or above on `panel`.
 
 ### The accent is only for
 
-- the main button (one per toolbar),
-- progress bars,
-- a comparison seam,
-- checkboxes, focus rings and the selected item,
-- the active rail item,
-- the logo tile.
+- the main button (white, dark text; one per toolbar),
+- focus rings,
+- ticks, selection and progress on screens outside the groups (Home, Look, Settings).
 
-Never use the accent as decoration.
+### Groups
+
+Every tool belongs to one of four groups (`tool_groups.py`), and everything belonging to a group wears its
+colour:
+
+| Group | Colour | Tools |
+| --- | --- | --- |
+| Videos | `#ff9f4a` | Silent videos, GIF maker, Video thumbnails, Make stills, Duplicate videos, Compare videos |
+| Pictures | `#7fd3ff` | Compare images, Duplicate images, Match colours, Crop borders, Eraser, WebP to JPG |
+| Folders | `#a6f070` | Zip subfolders, Copy folder structure |
+| Downloads | `#ff8fc7` | Downloads |
+
+- **Outside a tool:** the group's tab (filled with the colour when open), its tools' icons in the second row,
+  its heading and tiles on Home.
+- **Inside a tool:** ticks, ticked and selected rows, the selected item's outline, tags (Best copy, Best
+  picture), sliders, progress bars and a comparison's chosen copy.
+- **The running job:** its dot and progress dots take the colour of the tool that started it.
+- **On light grounds** group colours used as text are deepened so they stay readable.
+- They never mean state; `ok`, `warn` and `danger` keep that job.
 
 ### State colours
 
@@ -77,89 +98,79 @@ Never use the accent as decoration.
 
 They are never used for anything else.
 
-### Category colours (the one extra palette)
-
-When an app lets the owner group things, each group may carry a colour: categories, playlists, folder colours, tags they create. Use this fixed palette, in order:
-
-`#9b86ff` `#2fe0c0` `#ff6fb1` `#ffbf5a` `#5aa8ff` `#5be38a` `#ff8a5c` `#d07bff` `#7fd4ff` `#f2e05a`
-
-- **Where they show:** as a dot, a small swatch, or the colour of a tag's text and border, never as a panel fill.
-- **What they never mean:** state.
-
 ## Type
 
-- **One family for the whole interface.** Weights: 400 for text, 600 for buttons and labels, 700 for page titles.
-- **Sizes:** 13 px text, 12 px captions and column headers, 15 px page titles. The text-size setting moves all three together.
+- **Text:** Figtree. Weights 400 for text, 600 for buttons, labels and tool names. 13 px text, 12 px captions;
+  lists and tables use 12 px so compact rows stay easy to read. The text-size setting moves them together.
+- **Headings: Doto,** the dot-matrix face, in lower case like a readout: a screen's name (38 px), Home's group
+  headings (22 px, in the group's colour) and "media toolbox" in the top bar (19 px).
+- **Group names on the tabs:** Unbounded, 12 px.
+- **Small labels:** Geist Mono in capitals with a little tracking: the job pill, column headers, counts.
 - **Monospace** (JetBrains Mono) only in the log, in paths meant to be copied, and in hex colour fields.
 - **Tabular (even-width) numbers** wherever digits line up: sizes, times, counts, percentages.
-- **Bundled fonts:** Latin subsets, weights 400, 600 and 700, all under the SIL Open Font License:
+- **Bundled fonts:** all under the SIL Open Font License. Doto (Black), Unbounded (SemiBold) and Geist Mono
+  (Medium) are bundled as single faces for the jobs above and aren't offered as the interface font.
   - Inter, Geist, Manrope, Figtree, Onest, Rubik, Lexend, IBM Plex Sans, Atkinson Hyperlegible Next, Ubuntu, Plus Jakarta Sans
   - DM Sans, Work Sans, Public Sans, Nunito Sans, Sora, Space Grotesk, Outfit, Red Hat Text, Albert Sans, JetBrains Mono
 
 ## Sizes
 
 - **Control height (`--ch`):** every button, text box, drop-down and segmented control (28 px compact).
-- **Row height (`--rh`):** list rows are 24 px. Two-line rows with a 32 px thumbnail are `--rh` + 20 px.
-- **Gaps:** 8 px between controls and between panels, 10 px inside panels, 12 px around the page.
+- **Row height (`--rh`):** list rows are 23 px, so a full window shows as many files as possible.
+- **Gaps:** 8 px between controls and between panels, 10 px inside panels, 24 px around the page.
 - **Labels:** field labels in toolbars share one 88 px column, so fields line up from row to row.
-- **Corners:** `--rc` on controls, `--rp` on panels. Thumbnails use the control radius minus 1 px.
+- **Corners:** `--rc` on controls, `--rp` on panels. Tick boxes are round when controls are pills. Text in a
+  pill-shaped field starts clear of the curve.
 - **No shadows,** except on things that float: dialogs, pop-ups, toasts and a comparison seam's grip.
 
 ## Layout
 
 ```
-┌───────────────────────────────────────────────────────────────────────────┐
-│ App name · Screen                       [● Upscaling 12/40]    ─  ▢  ✕  │  title bar, 32 px, ground colour
-├──────┬────────────────────────────────────────────────────────────────────┤
-│ rail │ Title  One-line description of what this screen does                │
-│ 64px │ ┌ toolbar panel ────────────────────────────────────────────────┐ │
-│      │ │ Label  [ field ……………… ] [Browse] ☐ option │  [Stop] [Main]  │ │
-│ tool │ │ Label  setting ▾  setting ▾  setting ▾  ☐ option         note │ │
-│ tool │ └───────────────────────────────────────────────────────────────┘ │
-│ tool │ ┌ work area: list, table or image, takes all the height ───────┐ │
-│      │ │ summary · filter [All|Not done|Done] · view · sort · size … │ │
-│ ──── │ │                                                               │ │
-│ Look │ └───────────────────────────────────────────────────────────────┘ │
-│ Set. │                                                                     │
-│ Keys ├─────────────────────────────────────────────────────────────────────┤
-│ Log  │ Job  file · settings …… ▬▬▬▬▬▱▱ 58%  1:12 elapsed · about 0:52 left  [GPU chip] [Stop] [Log] │
-└──────┴────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ media toolbox   ( ● SILENT VIDEOS 3/12  clip_022.mp4  ●●●●●○○○  38%  0:02 ELAPSED  0:39 LEFT ) ◼  ◐ ✱ ≡ ⌨  ─ ▢ ✕ │ top bar, 40 px
+│ (⌂ Home) (● Videos 6) (● Pictures 6) (● Folders 2) (● Downloads 1)                         │ groups, 48 px
+│ ◇ Silent videos   ◇ GIF maker   ◇ Video thumbnails   ◇ Make stills   …                     │ tools, 42 px
+├──────────────────────────────────────────────────────────────────────────────────────────┤
+│ silent videos                                                                            │
+│ One line saying what this screen does                                                    │
+│ ┌ toolbar panel ────────────────────────────────────────────────────────────────────────┐ │
+│ │ Label  [ field ……………… ] [Browse] ☐ option                          [Stop] [Main]   │ │
+│ └──────────────────────────────────────────────────────────────────────────────────────┘ │
+│ ┌ work area: list, table or image, takes all the height ──────────────────────────────┐ │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Title bar (32 px), no menu bar
+### Top bar (40 px), no menu bar
 
-- **No menu:** there's no File / Edit / View menu. Anything an app needs from one lives in the app itself: a rail item, a button, or a shortcut listed in the keyboard shortcuts popup (K).
-- **The strip:**
-  - It's the `ground` colour with a 1 px `line` underneath, running the full width, under the window buttons too.
-  - On the left: the app name in `text` (12 px, weight 600), then `·` and the current screen in `faint`.
-  - The whole strip drags the window.
-- **Status pills (when relevant):** apps that run background work show it on the right of the strip, before the window buttons, as small pills.
-  - A pill holds a short label, a mini progress bar and a %, for example "● Upscaling 12/40 · 34%".
-  - Clicking a pill opens the status bar's detail or the log.
-  - This keeps work visible on every screen.
-- **Window buttons:** the system's minimise, maximise and close buttons sit on the right and follow the theme (background `ground`, symbols `sec`).
-  - **Electron:** `titleBarStyle: 'hidden'` plus `titleBarOverlay`, updated with `setTitleBarOverlay` whenever the theme changes. Make the overlay 31 px tall (1 px shorter than the strip), so the line underneath shows under the buttons.
-  - **WPF:** `WindowChrome`.
-  - **PySide6:** a frameless window with your own three buttons, which still hands the frame's behaviour to Windows (see below).
-- **Windows behaviour stays:** the window snaps to screen edges and corners, maximises when dragged to the top, restores when a maximised window is dragged, offers snap layouts and the system menu, keeps its shadow, and resizes from every edge. A maximised window never covers the taskbar.
-  - **Electron and WPF** keep this with the options above.
-  - **PySide6:** keep `WS_THICKFRAME`, `WS_CAPTION` and the maximise box on the window, extend the frame into the client area (DWM margins of −1) for the shadow, answer `WM_NCCALCSIZE` so the whole window is client area (insetting by the resize border when maximised), and answer `WM_NCHITTEST` with the edges and `HTCAPTION` for the draggable part of the strip. Media Toolbox's `shell.py` does this.
-- **Full screen:** hides the strip.
+- **No menu:** anything an app needs from one lives in the app itself: a tab, a button, or a shortcut listed in
+  the keyboard shortcuts popup (K).
+- **Left:** "media toolbox" in Doto.
+- **The job pill** (see The running job) on the right, then Pause and Stop while a job runs, the job's next step
+  after it finishes, the GPU chip and the Update button when there's one.
+- **Actions:** round icon buttons for Look, Settings, Log and Keys.
+- **Window buttons:** minimise, maximise and close, flush to the corner, following the theme. Every empty part
+  of the bar drags the window and double-click maximises it. Windows keeps snapping, snap layouts, the shadow
+  and resizing from every edge (Media Toolbox's `shell.py` answers `WM_NCCALCSIZE` and `WM_NCHITTEST` for this).
+  A maximised window never covers the taskbar.
+- **Safe mode** keeps Windows' own title bar; the top bar stays, without the window buttons.
+- **Full screen** keeps the top bar (the job stays in sight) and hides the window buttons.
 
-### Rail (64 px)
+### Tabs: groups, then the group's tools (replacing the rail)
 
-- The logo tile is first, in the accent.
-- **Tools come next,** each a 19 px icon with an 11 px label under it, so every item is named.
-- **At the bottom:** Look (Appearance), Settings, Keys and Log. Keys opens the keyboard shortcuts popup (it isn't a screen); Log opens the log drawer.
-- The active item gets a `raised` background and an accent icon.
-- A small accent dot marks an item that needs attention (for example the engine isn't installed).
-- **Count badges (when relevant):** apps with queues or inboxes show a small accent badge with a number on the icon's corner ("3").
-- **M hides the rail** for more room, and M brings it back. The choice is remembered.
-- **Viewer-first apps:** in apps where the content itself is the point and there are few tools (a media viewer like Ginkgo), the rail may be replaced by a top bar plus a hideable folder sidebar. Say so in PRODUCT.md.
+- **First row:** Home, then Videos, Pictures, Folders and Downloads as pills: the group's dot, its name in
+  Unbounded and how many tools it has. The open group's pill is filled with its colour, with dark text. Home's
+  pill is white when Home is open.
+- **Second row:** the open group's tools, each with its icon in the group's colour; the open tool is in `text`
+  and underlined in the colour. On Home this row lists the tools used last; on Look and Settings, those two.
+- **Clicking a group** opens its page: its tools as tiles, like Home.
+- A small dot in the group's colour marks a tool (and its group) that needs attention, for example when its
+  engine isn't installed.
+- **M hides both rows** for more room, and M brings them back. The choice is remembered. H hides them along
+  with the screen's toolbars and side panels.
 
 ### The rest of the window
 
-- **Header:** one line: the title, then what the screen does, cut short with "…" when narrow.
+- **Header:** the screen's name in Doto, lower case, with what the screen does underneath (cut short with "…").
 - **Toolbar panel:**
   - Row one is the main input and the main action.
   - Row two holds the settings for that action.
@@ -171,25 +182,36 @@ When an app lets the owner group things, each group may carry a colour: categori
   - Clicking a folder filters to it and everything under it.
   - × on a folder takes it off the list.
 - **Resizable and remembered:** side panels, the folder tree and table columns can be dragged wider or narrower, and come back at that size next time. Each has a sensible minimum, so nothing collapses to nothing.
-- **Status bar (36 px):** on every screen (see Status bar below).
 - **Log drawer (220 px):** slides up over the bottom of the screen, with Copy, Clear and Close.
 - **No sideways scrolling, anywhere.** Tables use fixed column widths; the first text column takes the spare width and cuts long text with "…".
 - **Minimum window:** 1100 × 680. Every screen is checked at 1100, 1440 and 1920 wide.
 
-## Status bar
+### Home
 
-What it must show is in STANDARDS.md ("Progress you can trust"). How it looks:
+- "toolbox" in Doto, then a section per group: its dot, its heading in Doto in the group's colour ("video
+  tools", "picture tools", "folder tools", "downloads") and how many tools, over tiles three to a row.
+- **A tile:** the tool's icon dark on a rounded square of the group's colour, its name, and what it does in two
+  lines at most. The tile's border takes the group's colour on hover and focus. Click, or Tab to it and press
+  Enter, to open the tool.
+- Folder tools and downloads share the last row, lined up with the columns above.
+- Nothing else: no running job box (the pill shows it) and no reminders.
 
-- **Left:** the job name in `text` (600), then what it's working on in `sec`, cut with "…".
-- **Middle:** the progress track (`raised2`) with the gradient fill, then the % in tabular numbers.
-- **Then the times:** "1:12 elapsed · about 0:52 left" in `sec`.
-- **When it stalls,** this text turns `warn`.
-- **Right:**
-  - the hardware chip, when a GPU job runs: a 22 px round chip with a tiny load bar, then "RTX 3060 Laptop GPU · 87% · 3.1 / 6.0 GB". On the CPU it shows "On the CPU (slow)" in `warn`.
-  - the job's buttons (Review, Stop).
-  - Log.
-- **Unknown size:** the fill becomes a sliding bar.
-- **When idle:** "Ready" and "Nothing running", or the last result ("Finished: 6 made · took 2:04").
+## The running job
+
+What it must show is in STANDARDS.md ("Progress you can trust"). How it looks, as a pill in the top bar:
+
+- **The dot and progress dots** in the colour of the tool that started the job; the lit head dot is white.
+- **Then, in Geist Mono capitals:** the job's short name and count ("SILENT VIDEOS 23/60"), what it's working
+  on in `faint` (this part shortens first when room runs out), the 16 progress dots, the %, the time elapsed
+  and the time left.
+- **When it stalls,** the dot turns `warn` and the detail says how long nothing has moved. Paused jobs show a
+  grey dot and "PAUSED".
+- **Unknown size:** three lit dots run along the row instead.
+- **When idle:** "NOTHING RUNNING", or the last result ("FINISHED  6 made  ●●●●  100%  TOOK 2:04"); a failure
+  has a `danger` dot and says the log has the details.
+- **Clicking the pill** opens the tool that runs the job; L opens the log. The tooltip has everything in full.
+- **Beside it:** Pause and Stop while a job runs, the job's next step after it finishes, and the GPU chip ("RTX
+  3060 Laptop GPU · 87% · 3.1 / 6.0 GB", or "On the CPU (slow)" in `warn`).
 
 ## Components
 
@@ -259,7 +281,7 @@ A segmented control in the work area's summary line switches between them, with 
 
 Every app shows its keys in a popup, not on a screen of their own, so they can be read without leaving the work.
 
-- **Opening:** K on any screen, or Keys in the rail. It opens over whatever screen is showing.
+- **Opening:** K on any screen, or the keyboard button in the top bar. It opens over whatever screen is showing.
 - **Closing:** K again, Esc, or a click anywhere outside the popup. Closing leaves the screen exactly as it was.
 - **Look:** a `panel` card with the dialog's corners and shadow over a dim scrim, titled "Keyboard shortcuts", with "K or Esc closes" in the caption style beside the title. Keys are shown as keycaps (mono font, `raised` fill, `line2` border, 4 px corners) with what they do beside them, grouped under small headings (Anywhere, then each kind of view, then Dialogs, then keys for this screen if it has its own).
 - **Always fits the window:** it never runs past the window's edges. When the keys don't fit in one column, they flow into more columns (each about 340 px wide) before anything scrolls; a group's heading stays with its first key. Only when the window is too narrow for enough columns does the popup scroll, and then only up and down.
@@ -268,13 +290,13 @@ Every app shows its keys in a popup, not on a screen of their own, so they can b
 
 ### Icons, focus and motion
 
-- **Icons:** one outline set on a 24-unit grid, 1.6 stroke, round ends; 16 px in controls and 19 px in the rail. No emoji, and no mixed icon sets.
+- **Icons:** one outline set on a 24-unit grid, 1.6 stroke, round ends; 16 px in controls and the tabs, 17 px for the top bar's actions. No emoji, and no mixed icon sets.
 - **Focus:** a 2 px accent ring on every interactive element.
 - **Motion:** 150–250 ms. Only the drawer, pop-ups, toasts and the sliding progress bars move; nothing decorative. Respect the system's reduced-motion setting.
 
 ## Appearance (every app has this screen)
 
-The **Look** item at the bottom of the rail opens it.
+The **Look** button in the top bar opens it.
 
 ### The screen
 

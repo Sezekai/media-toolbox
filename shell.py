@@ -1,15 +1,16 @@
-"""The window shell (DESIGN.md, "Layout"): a 32 px title bar with status pills, the 64 px rail, the screens,
-the 36 px status bar, the log drawer, toasts and the keyboard. On Windows the title bar is drawn by the app
-while Windows keeps resizing, snapping and the window shadow working."""
+"""The window shell (DESIGN.md, "Layout"): the 40 px top bar (name, the running job, actions, window buttons),
+two rows of tabs (Home and the four groups, then the open group's tools), the screens, the log drawer, toasts
+and the keyboard. On Windows the top bar is the title bar, drawn by the app while Windows keeps resizing,
+snapping and the window shadow working."""
 import os
 import sys
 import time
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout,
-                               QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QScrollArea,
-                               QStackedWidget, QTabBar, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QPainter
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox,
+                               QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+                               QScrollArea, QSizePolicy, QStackedWidget, QTabBar, QTextEdit, QVBoxLayout, QWidget)
 
 import dialogs
 import fileops
@@ -21,37 +22,65 @@ import movelog
 import paths
 import settings
 import theme
+import tool_groups
 import version
 from widgets import Bridge, ElidedLabel, button, label, repolish
 
-TITLE_H = 32
-RAIL_W = 64
-STATUS_H = 36
+TOP_H = 40      # the top bar
+CATS_H = 48     # Home and the groups
+TOOLS_H = 42    # the open group's tools
 DRAWER_H = 220
 STALL_SECONDS = 20
 
 
-# ----- title bar -----
-class TitleBar(QFrame):
+# ----- the top bar: name, the running job, actions and the window buttons -----
+class TopBar(QFrame):
+    """The 40 px strip at the very top (DESIGN.md, "Layout"). It is the window's title bar too: dragging any
+    empty part moves the window, double-clicking maximises it."""
+
     def __init__(self, window):
         super().__init__()
         self.window_ = window
-        self.setObjectName("titlebar")
-        self.setFixedHeight(TITLE_H)
+        self.setObjectName("topbar")
+        self.setFixedHeight(TOP_H)
         h = QHBoxLayout(self)
-        h.setContentsMargins(12, 0, 0, 1)
-        h.setSpacing(6)
-        self.app_name = QLabel("Media Toolbox")
-        self.app_name.setObjectName("appname")
-        self.screen_name = QLabel("")
-        self.screen_name.setObjectName("screenname")
-        h.addWidget(self.app_name)
-        h.addWidget(self.screen_name)
+        h.setContentsMargins(20, 0, 0, 0)
+        h.setSpacing(8)
+        self.brand = QLabel("media toolbox")
+        self.brand.setObjectName("brand")
+        self.brand.setToolTip(f"Media Toolbox {version.__version__}")
+        h.addWidget(self.brand)
         h.addStretch(1)
-        self.pills = QHBoxLayout()
-        self.pills.setSpacing(6)
-        h.addLayout(self.pills)
-        h.addSpacing(8)
+        self.pill = JobPill(window.pill_clicked)
+        h.addWidget(self.pill)
+        self.pause_btn = self._round("pause", "Pause the running job", self._toggle_pause)
+        self.stop_btn = self._round("stop", "Stop this job and empty the queue. Finished work is kept.",
+                                    lambda: window.queue.stop())
+        for b in (self.pause_btn, self.stop_btn):
+            b.hide()
+            h.addWidget(b)
+        self.next_btn = button("", "ghost")
+        self.next_btn.hide()
+        self._next_fn = None
+        self.next_btn.clicked.connect(lambda: self._next_fn and self._next_fn())
+        h.addWidget(self.next_btn)
+        self.chip = GpuChip()
+        h.addWidget(self.chip)
+        self.update_btn = button("", "primary", icons.icon("download", theme.ON_ACCENT, 16))
+        self.update_btn.hide()
+        self._update_fn = None
+        self.update_btn.clicked.connect(lambda: self._update_fn and self._update_fn())
+        h.addWidget(self.update_btn)
+        h.addSpacing(10)
+        self.actions = {}
+        for key, icon_name, tip, fn in (("look", "look", "Look (colours, fonts, themes)", lambda: window.show_page("look")),
+                                        ("settings", "settings", "Settings (S)", lambda: window.show_page("settings")),
+                                        ("log", "log", "Log (L)", window.toggle_drawer),
+                                        ("keys", "keys", "Keyboard shortcuts (K)", lambda: window.keys_popup.toggle())):
+            b = self._round(icon_name, tip, fn)
+            self.actions[key] = b
+            h.addWidget(b)
+        h.addSpacing(6)
         self.buttons = []
         for name, obj, slot in (("win_min", "winbtn", window.showMinimized),
                                 ("win_max", "winbtn", window.toggle_maximized),
@@ -62,10 +91,30 @@ class TitleBar(QFrame):
             b.setIconSize(QSize(16, 16))
             b.clicked.connect(slot)
             b.setProperty("icon_name", name)
-            h.addWidget(b)
+            h.addWidget(b, 0, Qt.AlignTop)
             self.buttons.append(b)
         self.max_button = self.buttons[1]
+        self.timer = QTimer(self)
+        self.timer.setInterval(250)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start()
         self.refresh_icons()
+
+    def _round(self, icon_name, tip, fn):
+        b = QPushButton()
+        b.setObjectName("roundbtn")
+        b.setFocusPolicy(Qt.NoFocus)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setToolTip(tip)
+        b.setAccessibleName(tip)
+        b.setIconSize(QSize(17, 17))
+        b.setProperty("icon_name", icon_name)
+        b.clicked.connect(lambda _c=False: fn())
+        return b
+
+    def show_window_buttons(self, on):
+        for b in self.buttons:
+            b.setVisible(on)
 
     def refresh_icons(self):
         for b in self.buttons:
@@ -76,238 +125,495 @@ class TitleBar(QFrame):
         self.buttons[0].setToolTip("Minimise")
         self.buttons[1].setToolTip("Restore" if self.window_.is_maxed() else "Maximise")
         self.buttons[2].setToolTip("Close")
-
-    def is_drag_area(self, pos):
-        """True where dragging moves the window: the strip, except its buttons and pills."""
-        child = self.childAt(pos)
-        return not isinstance(child, QPushButton)
-
-    def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.LeftButton and self.is_drag_area(event.position().toPoint()):
-            self.window_.toggle_maximized()
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and self.is_drag_area(event.position().toPoint()):
-            self.window_.start_move(event.globalPosition().toPoint())
-
-
-class Pill(QPushButton):
-    """"● Converting 3/12 ▬▬ 25%": a running job on every screen. Clicking opens the log.
-
-    Every part is measured and drawn here (dot, text, bar, percentage), so they never overlap whatever the
-    font, text size or UI scale."""
-    PAD, DOT, GAP, BAR = 10, 7, 8, 46
-
-    def __init__(self, on_click):
-        super().__init__()
-        self.setObjectName("pill")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.clicked.connect(on_click)
-        self.share = None
-        self.state = "run"
-        self.label = ""
-
-    def set(self, text, share, state="run"):
-        self.label, self.share, self.state = text, share, state
-        self.setToolTip(text + ("" if share is None else f" \u00b7 {share * 100:.0f}%") + "\nClick to open the log")
-        self.updateGeometry()
-        self.update()
-
-    def _pct(self):
-        return "" if self.share is None else f"{self.share * 100:.0f}%"
-
-    def sizeHint(self):
-        fm = self.fontMetrics()
-        w = self.PAD + self.DOT + self.GAP + fm.horizontalAdvance(self.label)
-        if self.share is not None:
-            w += self.GAP + self.BAR + self.GAP + fm.horizontalAdvance("100%")
-        return QSize(w + self.PAD + 2, max(22, fm.height() + 6))
-
-    def minimumSizeHint(self):
-        return self.sizeHint()
-
-    def paintEvent(self, event):
-        super().paintEvent(event)  # the capsule background and border, from the stylesheet
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        fm = self.fontMetrics()
-        mid = self.height() // 2
-        colour = {"run": theme.ACCENT, "warn": theme.WARN, "paused": theme.SEC}.get(self.state, theme.ACCENT)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(colour))
-        x = self.PAD
-        p.drawEllipse(x, mid - self.DOT // 2, self.DOT, self.DOT)
-        x += self.DOT + self.GAP
-        right = self.width() - self.PAD
-        if self.share is not None:
-            pct_w = fm.horizontalAdvance("100%")
-            bar_x = right - pct_w - self.GAP - self.BAR
-            text_room = bar_x - self.GAP - x
-        else:
-            text_room = right - x
-        p.setPen(QColor(theme.TEXT if self.underMouse() else theme.SEC))
-        p.drawText(QRect(x, 0, max(0, text_room), self.height()), int(Qt.AlignVCenter | Qt.AlignLeft),
-                   fm.elidedText(self.label, Qt.ElideRight, max(0, text_room)))
-        if self.share is not None:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(theme.RAISED2))
-            p.drawRoundedRect(QRect(bar_x, mid - 2, self.BAR, 4), 2, 2)
-            p.save()
-            p.translate(bar_x, mid - 2)
-            p.setBrush(theme.qgradient(self.BAR, 4))
-            p.drawRoundedRect(QRect(0, 0, max(2, int(self.BAR * self.share)), 4), 2, 2)
-            p.restore()
-            p.setPen(QColor(theme.TEXT if self.underMouse() else theme.SEC))
-            p.drawText(QRect(right - pct_w, 0, pct_w, self.height()), int(Qt.AlignVCenter | Qt.AlignRight),
-                       self._pct())
-        p.end()
-
-
-# ----- rail -----
-class Rail(QFrame):
-    def __init__(self, window, tools, bottom):
-        super().__init__()
-        self.window_ = window
-        self.setObjectName("rail")
-        self.setFixedWidth(RAIL_W)
-        v = QVBoxLayout(self)
-        v.setContentsMargins(4, 8, 4, 8)
-        v.setSpacing(2)
-        self.logo = LogoTile()
-        self.logo.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.logo.setToolTip(f"Media Toolbox {version.__version__} · Home")
-        self.logo.mousePressEvent = lambda _e: window.show_page("home") if "home" in window.pages else None
-        v.addWidget(self.logo, 0, Qt.AlignHCenter)
-        v.addSpacing(8)
-        self.buttons = {}
-        self.dots = {}
-        for key, name, short, icon_name in tools:
-            v.addWidget(self._button(key, short, name, icon_name), 0, Qt.AlignHCenter)
-        v.addStretch(1)
-        for key, name, icon_name in bottom:
-            v.addWidget(self._button(key, name, name, icon_name), 0, Qt.AlignHCenter)
-
-    def _button(self, key, text, tip, icon_name):
-        b = QToolButton()
-        b.setObjectName("railbtn")
-        b.setText(text)
-        b.setToolTip(tip)
-        b.setAccessibleName(tip)
-        b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        b.setIconSize(QSize(theme.RAIL_ICON, theme.RAIL_ICON))
-        b.setFixedWidth(56)
-        b.setMinimumHeight(44)
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setFocusPolicy(Qt.NoFocus)  # the rail is reached with its keys and the mouse; Tab stays in the screen
-        b.setProperty("icon_name", icon_name)
-        b.clicked.connect(lambda _c=False, k=key: self.window_.rail_clicked(k))
-        dot = QLabel(b)
-        dot.setFixedSize(7, 7)
-        dot.move(38, 6)
-        dot.hide()
-        self.buttons[key] = b
-        self.dots[key] = dot
-        return b
-
-    def resizeEvent(self, event):
-        """Labels under the icons when they all fit; icons alone (names in tooltips) when the window is short."""
-        super().resizeEvent(event)
-        need = 8 + 36 + 8 + len(self.buttons) * (44 + 2) + 8
-        style = Qt.ToolButtonTextUnderIcon if self.height() >= need else Qt.ToolButtonIconOnly
-        for b in self.buttons.values():
-            if b.toolButtonStyle() != style:
-                b.setToolButtonStyle(style)
-                b.setMinimumHeight(44 if style == Qt.ToolButtonTextUnderIcon else 30)
+        for b in list(self.actions.values()) + [self.pause_btn, self.stop_btn]:
+            active = b.property("active") == "true"
+            b.setIcon(icons.icon(b.property("icon_name"), theme.TEXT if active else theme.SEC, 17))
+        self.update_btn.setIcon(icons.icon("download", theme.ON_ACCENT, 16))
+        self.pill.update()
 
     def set_active(self, key):
-        for k, b in self.buttons.items():
+        for k, b in self.actions.items():
             b.setProperty("active", "true" if k == key else "false")
             repolish(b)
         self.refresh_icons()
 
-    def set_attention(self, key, on):
-        if key in self.dots:
-            self.dots[key].setVisible(on)
+    def is_drag_area(self, pos):
+        """True where dragging moves the window: the strip, except its buttons and the job pill."""
+        child = self.childAt(pos)
+        return not isinstance(child, QAbstractButton)
 
-    def refresh_icons(self):
-        for k, b in self.buttons.items():
-            active = b.property("active") == "true"
-            b.setIcon(icons.icon(b.property("icon_name"), theme.ACCENT if active else theme.SEC, theme.RAIL_ICON))
-        for dot in self.dots.values():
-            dot.setStyleSheet(f"background: {theme.ACCENT}; border-radius: 3px;")
-        self.logo.update()
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton and self.is_drag_area(event.position().toPoint()) \
+                and self.window_.frameless:
+            self.window_.toggle_maximized()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.is_drag_area(event.position().toPoint()) \
+                and self.window_.frameless:
+            self.window_.start_move(event.globalPosition().toPoint())
+
+    # ----- the running job (STANDARDS.md: bar, percentage, time elapsed and time left, always visible) -----
+    def update_chip(self, text, fn):
+        """"Update: X" (or "Restart to update to X") in the top bar; None hides it."""
+        self._update_fn = fn
+        self.update_btn.setText(text or "")
+        self.update_btn.setVisible(bool(text))
+
+    def _paused(self):
+        job = self.window_.queue.current
+        return bool(job and job.paused)
+
+    def _toggle_pause(self):
+        job = self.window_.queue.current
+        if not job or not job.pause_target:
+            return
+        if job.paused:
+            job.resume()
+            self.window_.log("Continued.")
+        else:
+            job.pause()
+            self.window_.log("Paused. Keep the app open; click Continue to carry on.")
+        self.refresh()
+
+    def refresh(self):
+        queue = self.window_.queue
+        job = queue.current
+        waiting = len(queue.waiting)
+        if job is None:
+            self._show_idle(queue.last)
+            return
+        share = job.fraction()
+        sliding = share is None
+        shown = None if sliding else min(share, 0.99)  # capped until truly finished
+        what = job.what or ""
+        if job.size and job.total:
+            speed = job.speed()
+            what = (f"{what} · {fileops.human_size(job.done_count)} of {fileops.human_size(job.total)}"
+                    + (f" · {fileops.human_size(speed)}/s" if speed else ""))
+        elif job.size:
+            what = f"{what} · size not known yet · {fileops.human_size(job.done_count)} so far"
+        elif sliding:
+            what = f"{what} · size not known yet"
+        if waiting:
+            what += f" · {waiting} more queued"
+        stalled = job.stalled_for()
+        warn = stalled >= STALL_SECONDS
+        if warn:
+            what += f" · no progress for {fileops.clock(stalled)}, the log shows what is running"
+        elapsed = fileops.clock(job.elapsed())
+        left = job.time_left()
+        if job.paused:
+            times = ["paused", f"{elapsed} elapsed"]
+        elif warn:
+            times = [f"{elapsed} elapsed", "time left unknown"]
+        elif left is None:
+            times = [f"{elapsed} elapsed", "working out time left"]
+        else:
+            times = [f"{elapsed} elapsed", f"{fileops.clock(left)} left"]
+        count = f" {job.done_count}/{job.total}" if job.total and not job.size else ""
+        state = "warn" if warn else "paused" if job.paused else "run"
+        self.pill.set(f"{job.short}{count}", what.strip(" ·"), shown, times, state,
+                      tool_groups.colour_of(getattr(job, "page_key", None)), sliding)
+        if job.gpu == "gpu":
+            self.chip.show_gpu()
+        elif job.gpu == "cpu":
+            self.chip.show_cpu()
+        else:
+            self.chip.hide()
+        self.pause_btn.setVisible(job.pause_target is not None)
+        self.pause_btn.setProperty("icon_name", "play" if job.paused else "pause")
+        self.pause_btn.setToolTip("Continue the job" if job.paused else "Pause the running job")
+        self.pause_btn.setIcon(icons.icon("play" if job.paused else "pause", theme.SEC, 17))
+        self.stop_btn.show()
+        self.next_btn.hide()
+
+    def _show_idle(self, last):
+        self.chip.hide()
+        self.pause_btn.hide()
+        self.stop_btn.hide()
+        if last is None:
+            self.pill.set("Nothing running", "", None, [], "idle", theme.LINE2, False)
+            self.next_btn.hide()
+            return
+        took = fileops.clock(last.elapsed())
+        colour = tool_groups.colour_of(getattr(last, "page_key", None))
+        if last.finished == "done":
+            self.pill.set("Finished", last.summary or last.title, 1.0, [f"took {took}"], "done", colour, False)
+        elif last.finished == "stopped":
+            self.pill.set("Stopped", f"{last.title} · work finished before stopping is kept", last.fraction() or 0,
+                          [f"after {took}"], "stopped", colour, False)
+        else:
+            self.pill.set("Failed", f"{last.title} · {last.error} · the log has the details", None, [],
+                          "failed", theme.DANGER, False)
+        if last.next_step and last.finished == "done":
+            self.next_btn.setText(last.next_step[0])
+            self._next_fn = last.next_step[1]
+            self.next_btn.show()
+        else:
+            self.next_btn.hide()
 
 
-class LogoTile(QWidget):
-    """The logo tile, in the accent."""
+class JobPill(QAbstractButton):
+    """"● SILENT VIDEOS 3/12  checking IMG_4471.MOV  ●●●●●●○○○  66%  1:15 ELAPSED  0:39 LEFT": the running job
+    on every screen, in its tool's colour. Clicking it opens that tool (or the log).
 
-    def __init__(self):
+    Every part is measured and drawn here, so nothing overlaps whatever the font or UI scale; the detail text
+    is the part that shortens when room runs out."""
+    PAD, DOT, GAP, DOTS, DOT_D, DOT_GAP, WHAT_MAX = 14, 8, 10, 16, 6, 4, 320
+
+    def __init__(self, on_click):
         super().__init__()
-        self.setFixedSize(36, 36)
-        self.setToolTip(f"Media Toolbox {version.__version__}")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.clicked.connect(on_click)
+        self.setFixedHeight(28)
+        self.title, self.what, self.share, self.times, self.state = "Nothing running", "", None, [], "idle"
+        self.colour, self.sliding, self.phase = theme.LINE2, False, 0
+        self.anim = QTimer(self)
+        self.anim.setInterval(110)
+        self.anim.timeout.connect(self._tick)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
-    _cache = {}
-
-    def paintEvent(self, event):
-        """The logo on its own in the theme's accent gradient, with a soft shadow (no tile behind it)."""
-        dpr = self.devicePixelRatioF()
-        key = (tuple(theme.STOPS), theme.ANGLE, dpr)
-        pm = self._cache.get(key)
-        if pm is None:
-            import app_icon
-            from PySide6.QtGui import QImage, QPixmap
-            px = int(round(36 * dpr))
-            img = app_icon.logo_image(px, list(theme.STOPS), theme.ANGLE)
-            q = QImage(img.tobytes("raw", "RGBA"), px, px, 4 * px, QImage.Format_RGBA8888).copy()
-            pm = QPixmap.fromImage(q)
-            pm.setDevicePixelRatio(dpr)
-            self._cache.clear()
-            self._cache[key] = pm
-        p = QPainter(self)
-        p.drawPixmap(0, 0, pm)
-        p.end()
-
-
-# ----- status bar -----
-class Track(QWidget):
-    """The progress track: a gradient fill, or a sliding bar when the size isn't known yet."""
-
-    def __init__(self, width=220):
-        super().__init__()
-        self.setFixedSize(width, 6)
-        self.share = 0.0
-        self.sliding = False
-        self.phase = 0.0
-        self.timer = QTimer(self)
-        self.timer.setInterval(30)
-        self.timer.timeout.connect(self._tick)
-
-    def set(self, share, sliding=False):
-        self.share = share or 0.0
-        if sliding != self.sliding:
-            self.sliding = sliding
-            self.timer.start() if sliding else self.timer.stop()
+    def set(self, title, what, share, times, state, colour, sliding):
+        changed = (title, what, share, tuple(times), state, colour, sliding) != \
+                  (self.title, self.what, self.share, tuple(self.times), self.state, self.colour, self.sliding)
+        if not changed:
+            return
+        self.title, self.what, self.share, self.times = title, what, share, list(times)
+        self.state, self.colour, self.sliding = state, colour, sliding
+        self.anim.start() if sliding else self.anim.stop()
+        pct = "" if share is None else f" · {share * 100:.0f}%"
+        self.setToolTip("\n".join(x for x in (f"{title}{pct}", what, " · ".join(times),
+                                              "Click to open the tool · L opens the log" if state != "idle"
+                                              else "L opens the log") if x))
+        self.updateGeometry()
         self.update()
 
     def _tick(self):
-        self.phase = (self.phase + 0.012) % 1.0
+        self.phase += 1
         self.update()
+
+    COMPACT = {"working out time left": "left …", "time left unknown": "left ?"}
+
+    def _fonts(self):
+        lab, small = theme.label_font(11), theme.font("caption")
+        return lab, small, QFontMetrics(lab), QFontMetrics(small)
+
+    @staticmethod
+    def _w(fm, text):
+        return fm.horizontalAdvance(text.upper()) + len(text)  # capitals plus the 1 px tracking
+
+    def _layouts(self):
+        """Ways to show the job, fullest first: (dots, times, show the detail). The first that fits is used."""
+        compact = [self.COMPACT.get(t, t) for t in self.times]
+        return [(self.DOTS, self.times, True), (self.DOTS, self.times, False), (10, self.times, False),
+                (8, compact, False), (6, compact, False)]
+
+    def _need(self, dots, times, what, title_w=None):
+        _lab, _small, fl, fs = self._fonts()
+        has_meter = self.state not in ("idle", "failed")
+        w = self.PAD + self.DOT + self.GAP + (self._w(fl, self.title) if title_w is None else title_w)
+        if what and self.what:
+            w += self.GAP + min(self.WHAT_MAX, fs.horizontalAdvance(self.what)) if what is True else self.GAP + what
+        if has_meter:
+            w += self.GAP + dots * (self.DOT_D + self.DOT_GAP) - self.DOT_GAP
+        if self.share is not None or self.sliding:
+            w += self.GAP + fl.horizontalAdvance("100%") + 4
+        for t in times:
+            w += self.GAP + self._w(fl, t)
+        return w + self.PAD
+
+    def sizeHint(self):
+        return QSize(self._need(self.DOTS, self.times, True), 28)
+
+    def minimumSizeHint(self):
+        dots, times, _what = self._layouts()[-1]
+        return QSize(self._need(dots, times, False, title_w=min(90, self._w(self._fonts()[2], self.title))), 28)
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        hover = self.underMouse() and self.state != "idle"
+        colour = QColor(self.colour)
+        if self.state == "warn":
+            colour = QColor(theme.WARN)
+        elif self.state == "paused":
+            colour = QColor(theme.SEC)
+        r = self.rect().adjusted(0, 0, -1, -1)
+        p.setPen(QColor(colour if hover else theme.LINE))
+        p.setBrush(QColor(theme.PANEL))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        lab, small, fl, fs = self._fonts()
+        dots, times, show_what = self._layouts()[-1]
+        for layout in self._layouts():
+            if self._need(layout[0], layout[1], 60 if layout[2] else False) <= self.width():
+                dots, times, show_what = layout
+                break
+        mid = self.height() / 2
+        x = self.PAD
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(theme.RAISED2))
-        p.drawRoundedRect(self.rect(), 3, 3)
-        p.setBrush(theme.qgradient(self.width(), 6))
-        if self.sliding:
-            w = self.width() * 0.3
-            x = -w + (self.width() + w) * self.phase
-            p.drawRoundedRect(QRect(int(x), 0, int(w), 6), 3, 3)
-        elif self.share > 0:
-            p.drawRoundedRect(QRect(0, 0, max(6, int(self.width() * self.share)), 6), 3, 3)
+        p.setBrush(colour)
+        p.drawEllipse(int(x), int(mid - self.DOT / 2), self.DOT, self.DOT)
+        x += self.DOT + self.GAP
+        # the right-hand parts are laid out from the right edge; the name and the detail share what's left
+        right = self.width() - self.PAD
+        slots = []
+        for t in reversed(times):
+            tw = self._w(fl, t)
+            slots.append(("time", t, right - tw, tw))
+            right -= tw + self.GAP
+        if self.share is not None or self.sliding:
+            pw = fl.horizontalAdvance("100%") + 4
+            slots.append(("pct", None, right - pw, pw))
+            right -= pw + self.GAP
+        if self.state not in ("idle", "failed"):
+            mw = dots * (self.DOT_D + self.DOT_GAP) - self.DOT_GAP
+            slots.append(("meter", None, right - mw, mw))
+            right -= mw + self.GAP
+        text_col = QColor(theme.TEXT if hover else theme.SEC)
+        title_w = min(self._w(fl, self.title), max(0, right - x))
+        p.setFont(lab)
+        p.setPen(text_col)
+        p.drawText(QRect(int(x), 0, int(title_w) + 2, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft),
+                   fl.elidedText(self.title.upper(), Qt.ElideRight, int(title_w) + 2))
+        x += title_w + self.GAP
+        if show_what and self.what and right - x > 30:
+            p.setFont(small)
+            p.setPen(QColor(theme.SEC if hover else theme.FAINT))
+            p.drawText(QRect(int(x), 0, int(right - x), self.height()), int(Qt.AlignVCenter | Qt.AlignLeft),
+                       fs.elidedText(self.what, Qt.ElideRight, int(right - x)))
+        for kind, text, sx, sw in slots:
+            if kind == "meter":
+                lit = {(self.phase - i) % (dots + 3) for i in range(3)} if self.sliding else set()
+                filled = max(1, round((self.share or 0) * dots)) if (self.share or 0) > 0 else 0
+                for i in range(dots):
+                    if self.sliding:
+                        c = colour if i in lit else QColor(theme.RAISED2)
+                    elif filled and i < filled - 1:
+                        c = colour
+                    elif filled and i == filled - 1:
+                        c = QColor(theme.TEXT) if self.state == "run" else colour
+                    else:
+                        c = QColor(theme.RAISED2)
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(c)
+                    p.drawEllipse(int(sx + i * (self.DOT_D + self.DOT_GAP)), int(mid - self.DOT_D / 2),
+                                  self.DOT_D, self.DOT_D)
+            else:
+                p.setFont(lab)
+                p.setPen(text_col)
+                t = ("—" if self.sliding else f"{(self.share or 0) * 100:.0f}%") if kind == "pct" else text.upper()
+                p.drawText(QRect(int(sx), 0, int(sw) + 2, self.height()),
+                           int(Qt.AlignVCenter | (Qt.AlignRight if kind == "pct" else Qt.AlignLeft)), t)
         p.end()
+
+
+# ----- the two rows of tabs (Darkroom's navigation): groups, then the group's tools -----
+class CatPill(QAbstractButton):
+    """A group tab: a pill with the group's dot, its name and how many tools it has; filled with the group's
+    colour when it's the open group."""
+
+    def __init__(self, key, text, colour, count=None, icon_name=None):
+        super().__init__()
+        self.key, self.text_, self.colour, self.count, self.icon_name = key, text, colour, count, icon_name
+        self.attention = False
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setAccessibleName(text)
+        self.setFixedHeight(32)
+
+    def sizeHint(self):
+        fm = QFontMetrics(theme.tabs_font(12))
+        w = 16 + (16 if self.icon_name else 9) + 9 + fm.horizontalAdvance(self.text_)
+        if self.count is not None:
+            w += 8 + QFontMetrics(theme.label_font(11)).horizontalAdvance(str(self.count))
+        return QSize(w + 16, 32)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on, hover = self.isChecked(), self.underMouse()
+        col = QColor(self.colour)
+        r = self.rect().adjusted(0, 0, -1, -1)
+        p.setPen(col if (on or hover) else QColor(theme.LINE))
+        p.setBrush(col if on else QColor(theme.PANEL))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        ink = QColor("#111111") if on else QColor(theme.TEXT if hover else theme.mix(theme.TEXT, theme.SEC, 0.4))
+        x, mid = 16, self.height() / 2
+        if self.icon_name:
+            p.drawPixmap(int(x), int(mid - 8), icons.pixmap(self.icon_name, ink.name(), 16))
+            x += 16
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#111111") if on else col)
+            p.drawEllipse(int(x), int(mid - 4.5), 9, 9)
+            x += 9
+        x += 9
+        f = theme.tabs_font(12)
+        p.setFont(f)
+        p.setPen(ink)
+        tw = QFontMetrics(f).horizontalAdvance(self.text_)
+        p.drawText(QRect(int(x), 0, tw + 2, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), self.text_)
+        x += tw + 8
+        if self.count is not None:
+            lf = theme.label_font(11)
+            p.setFont(lf)
+            c = QColor(ink)
+            c.setAlphaF(0.6)
+            p.setPen(c)
+            p.drawText(QRect(int(x), 0, 40, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), str(self.count))
+        if self.attention and not on:
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawEllipse(self.width() - 10, 3, 7, 7)
+        p.end()
+
+
+class ToolTab(QAbstractButton):
+    """A tool in the second row: its icon in the group's colour and its name; underlined in the colour when open."""
+
+    def __init__(self, key, text, icon_name, colour):
+        super().__init__()
+        self.key, self.text_, self.icon_name, self.colour = key, text, icon_name, colour
+        self.attention = False
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setAccessibleName(text)
+        self.setToolTip(text)
+
+    def _font(self):
+        f = theme.font("body")
+        f.setPixelSize(theme.FONT_SIZE + 1)
+        f.setWeight(QFont.Weight(500 if not self.isChecked() else 600))
+        return f
+
+    def sizeHint(self):
+        f = theme.font("body")
+        f.setPixelSize(theme.FONT_SIZE + 1)
+        f.setWeight(QFont.Weight(600))
+        return QSize(16 + 8 + QFontMetrics(f).horizontalAdvance(self.text_) + 2, TOOLS_H)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on, hover = self.isChecked(), self.underMouse()
+        mid = self.height() / 2
+        p.drawPixmap(0, int(mid - 8), icons.pixmap(self.icon_name, self.colour, 16))
+        f = self._font()
+        p.setFont(f)
+        p.setPen(QColor(theme.TEXT if (on or hover) else theme.mix(theme.TEXT, theme.SEC, 0.7)))
+        p.drawText(QRect(24, 0, self.width() - 24, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), self.text_)
+        if on:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(self.colour))
+            p.drawRect(0, self.height() - 2, self.width(), 2)
+        if self.attention:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(self.colour))
+            p.drawEllipse(self.width() - 6, 8, 6, 6)
+        p.end()
+
+
+class GroupBar(QFrame):
+    """The first row: Home and the four groups."""
+
+    def __init__(self, window):
+        super().__init__()
+        self.window_ = window
+        self.setObjectName("catbar")
+        self.setFixedHeight(CATS_H)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(20, 0, 20, 0)
+        h.setSpacing(8)
+        self.pills = {}
+        home = CatPill("home", "Home", tool_groups.GENERAL, icon_name="home")
+        home.clicked.connect(lambda: window.show_page("home"))
+        self.pills["home"] = home
+        h.addWidget(home)
+        for gid, name, _head, colour, keys in tool_groups.GROUPS:
+            pill = CatPill(gid, name, colour, len(keys))
+            pill.setToolTip(f"{name}: {', '.join(window.page_titles.get(k, k) for k in keys)}")
+            pill.clicked.connect(lambda _c=False, g=gid: window.show_page(f"group:{g}"))
+            self.pills[gid] = pill
+            h.addWidget(pill)
+        h.addStretch(1)
+
+    def set_active(self, key):
+        """key: "home", a group's id, or None (Look and Settings belong to no group)."""
+        for k, pill in self.pills.items():
+            pill.setChecked(k == key)
+            pill.update()
+
+    def set_attention(self, keys):
+        for gid, _n, _h, _c, tools in tool_groups.GROUPS:
+            self.pills[gid].attention = any(k in keys for k in tools)
+            self.pills[gid].update()
+
+
+class ToolRow(QFrame):
+    """The second row: the open group's tools. On Home it shows the tools you used last; on Look and Settings,
+    those two."""
+
+    def __init__(self, window):
+        super().__init__()
+        self.window_ = window
+        self.setObjectName("toolrow")
+        self.setFixedHeight(TOOLS_H)
+        self.h = QHBoxLayout(self)
+        self.h.setContentsMargins(24, 0, 24, 0)
+        self.h.setSpacing(26)
+        self.tabs = []
+        self.attention = set()
+        self._shown_for = None
+
+    def show_for(self, key):
+        group = tool_groups.group_of(key)
+        if key == "home":
+            recent = [k for k in settings.load().get("recent_tools", []) if k in self.window_.pages][:6]
+            wanted = ("recent", tuple(recent))
+        elif group:
+            wanted = ("group", group[0])
+        else:
+            wanted = ("app",)
+        if wanted != self._shown_for:
+            self._shown_for = wanted
+            while self.h.count():
+                item = self.h.takeAt(0)
+                if item.widget():
+                    item.widget().hide()
+                    item.widget().deleteLater()
+            self.tabs = []
+            if wanted[0] == "recent":
+                lead = label("Recent" if wanted[1] else "Tools you use show here", "label")
+                lead.setText(lead.text().upper())
+                self.h.addWidget(lead)
+                for k in wanted[1]:
+                    self._tab(k, tool_groups.colour_of(k))
+            elif wanted[0] == "group":
+                for k in group[4]:
+                    if k in self.window_.pages:
+                        self._tab(k, group[3])
+            else:
+                for k in ("look", "settings"):
+                    if k in self.window_.pages:
+                        self._tab(k, tool_groups.GENERAL)
+            self.h.addStretch(1)
+        for t in self.tabs:
+            t.setChecked(t.key == key)
+            t.attention = t.key in self.attention
+            t.update()
+
+    def _tab(self, key, colour):
+        t = ToolTab(key, self.window_.page_titles.get(key, key), self.window_.page_icons.get(key, "logo"), colour)
+        t.setFixedHeight(TOOLS_H)
+        t.clicked.connect(lambda _c=False, k=key: self.window_.show_page(k))
+        self.tabs.append(t)
+        self.h.addWidget(t)
 
 
 class GpuChip(QWidget):
@@ -368,192 +674,9 @@ class _ChipRing(QWidget):
         p.setBrush(QColor(theme.RAISED2))
         p.drawRoundedRect(6, 10, 10, 3, 1, 1)
         if self.load:
-            p.setBrush(theme.qgradient(10, 3))
+            p.setBrush(QColor(theme.TEXT))
             p.drawRoundedRect(6, 10, max(1, int(10 * self.load)), 3, 1, 1)
         p.end()
-
-
-class StatusBar(QFrame):
-    def __init__(self, window):
-        super().__init__()
-        self.window_ = window
-        self.setObjectName("statusbar")
-        self.setFixedHeight(STATUS_H)
-        h = QHBoxLayout(self)
-        h.setContentsMargins(14, 0, 8, 0)
-        h.setSpacing(12)
-        self.job = label("Ready", "heading")
-        self.what = ElidedLabel("Nothing running")
-        h.addWidget(self.job)
-        h.addWidget(self.what, 1)
-        self.track = Track()
-        h.addWidget(self.track)
-        self.pct = label("", "value")
-        self.pct.setMinimumWidth(36)
-        self.pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.pct.setStyleSheet("font-weight: 600;")
-        h.addWidget(self.pct)
-        self.times = label("", "muted")
-        h.addWidget(self.times)
-        self.update_btn = button("", "primary", icons.icon("download", theme.ON_ACCENT, 16))
-        self.update_btn.hide()
-        self._update_fn = None
-        self.update_btn.clicked.connect(lambda: self._update_fn and self._update_fn())
-        h.addWidget(self.update_btn)
-        self.chip = GpuChip()
-        h.addWidget(self.chip)
-        self.next_btn = button("")
-        self.next_btn.hide()
-        h.addWidget(self.next_btn)
-        self.pause_btn = button("Pause", icon=icons.icon("pause", theme.TEXT, 16))
-        self.pause_btn.clicked.connect(self._toggle_pause)
-        self.pause_btn.hide()
-        h.addWidget(self.pause_btn)
-        self.stop_btn = button("Stop", icon=icons.icon("stop", theme.TEXT, 16),
-                               tip="Stop this job and empty the queue. Finished work is kept.")
-        self.stop_btn.clicked.connect(lambda: window.queue.stop())
-        self.stop_btn.hide()
-        h.addWidget(self.stop_btn)
-        self.log_btn = button("Log", "ghost", icon=icons.icon("log", theme.SEC, 16), tip="Open or close the log (L)")
-        self.log_btn.clicked.connect(window.toggle_drawer)
-        h.addWidget(self.log_btn)
-        self._next_fn = None
-        self.next_btn.clicked.connect(lambda: self._next_fn and self._next_fn())
-        self.timer = QTimer(self)
-        self.timer.setInterval(250)
-        self.timer.timeout.connect(self.refresh)
-        self.timer.start()
-        theme.on_change(self._recolour)
-        self.refresh()
-
-    def update_chip(self, text, fn):
-        """"Update: X" (or "Restart to update to X") in the status bar; None hides it."""
-        self._update_fn = fn
-        self.update_btn.setText(text or "")
-        self.update_btn.setVisible(bool(text))
-
-    def _recolour(self):
-        self.update_btn.setIcon(icons.icon("download", theme.ON_ACCENT, 16))
-        self.pause_btn.setIcon(icons.icon("pause" if not self._paused() else "play", theme.TEXT, 16))
-        self.stop_btn.setIcon(icons.icon("stop", theme.TEXT, 16))
-        self.log_btn.setIcon(icons.icon("log", theme.SEC, 16))
-        self.track.update()
-
-    def _paused(self):
-        job = self.window_.queue.current
-        return bool(job and job.paused)
-
-    def _toggle_pause(self):
-        job = self.window_.queue.current
-        if not job or not job.pause_target:
-            return
-        if job.paused:
-            job.resume()
-            self.window_.log("Continued.")
-        else:
-            job.pause()
-            self.window_.log("Paused. Keep the app open; click Continue to carry on.")
-        self._recolour()
-        self.refresh()
-
-    def refresh(self):
-        queue = self.window_.queue
-        job = queue.current
-        waiting = len(queue.waiting)
-        if job is None:
-            self._show_idle(queue.last)
-            self.window_.update_pills(None, 0)
-            return
-        share = job.fraction()
-        sliding = share is None
-        shown = None if sliding else min(share, 0.99)  # capped until truly finished
-        self.job.setText(job.title)
-        what = job.what
-        if job.size and job.total:
-            speed = job.speed()
-            what = (f"{what} · {fileops.human_size(job.done_count)} of {fileops.human_size(job.total)}"
-                    + (f" · {fileops.human_size(speed)}/s" if speed else ""))
-        elif job.size:
-            what = f"{what} · size not known yet · {fileops.human_size(job.done_count)} so far"
-        elif sliding:
-            what = f"{what} · size not known yet"
-        if waiting:
-            what += f" · {waiting} more queued"
-        stalled = job.stalled_for()
-        warn = stalled >= STALL_SECONDS
-        if warn:
-            what += f" · no progress for {fileops.clock(stalled)}, the log shows what is running"
-        self.what.setText(what)
-        self.track.set(shown or 0.0, sliding)
-        self.track.show()
-        self.pct.setText("—" if sliding else f"{shown * 100:.0f}%")
-        self.pct.show()
-        elapsed = fileops.clock(job.elapsed())
-        left = job.time_left()
-        if job.paused:
-            times = f"Paused · {elapsed} elapsed"
-        elif warn:
-            times = f"{elapsed} elapsed · time left unknown"
-        elif left is None:
-            times = f"{elapsed} elapsed · working out time left…"
-        else:
-            times = f"{elapsed} elapsed · about {fileops.clock(left)} left"
-        self.times.setText(times)
-        self.times.setProperty("role", "warn" if warn else "muted")
-        repolish(self.times)
-        self.times.show()
-        if job.gpu == "gpu":
-            self.chip.show_gpu()
-        elif job.gpu == "cpu":
-            self.chip.show_cpu()
-        else:
-            self.chip.hide()
-        self.pause_btn.setVisible(job.pause_target is not None)
-        self.pause_btn.setText("Continue" if job.paused else "Pause")
-        self.stop_btn.show()
-        self.next_btn.hide()
-        self.window_.update_pills(job, waiting, shown, "warn" if warn else "paused" if job.paused else "run")
-
-    def _show_idle(self, last):
-        self.track.set(0, False)
-        self.chip.hide()
-        self.pause_btn.hide()
-        self.stop_btn.hide()
-        self.times.setProperty("role", "muted")
-        repolish(self.times)
-        if last is None:
-            self.job.setText("Ready")
-            self.what.setText("Nothing running")
-            self.track.hide()
-            self.pct.hide()
-            self.times.hide()
-            self.next_btn.hide()
-            return
-        took = fileops.clock(last.elapsed())
-        if last.finished == "done":
-            self.job.setText(f"Finished: {last.summary}" if last.summary else f"Finished: {last.title}")
-            self.what.setText(f"took {took}")
-            self.track.set(1.0)
-            self.pct.setText("100%")
-        elif last.finished == "stopped":
-            self.job.setText(f"Stopped: {last.title}")
-            self.what.setText(f"after {took} · work finished before stopping is kept")
-            self.track.set(last.fraction() or 0)
-            self.pct.setText("")
-        else:
-            self.job.setText(f"Failed: {last.title}")
-            self.what.setText(f"{last.error} · the log has the details")
-            self.track.set(0)
-            self.pct.setText("")
-        self.track.show()
-        self.pct.show()
-        self.times.hide()
-        if last.next_step and last.finished == "done":
-            self.next_btn.setText(last.next_step[0])
-            self._next_fn = last.next_step[1]
-            self.next_btn.show()
-        else:
-            self.next_btn.hide()
 
 
 # ----- the log drawer -----
@@ -682,11 +805,14 @@ class MainWindow(QMainWindow):
         self.panels_hidden = False
         self._previous_key = None
         self.tool_list = tools  # Home lists them
+        self.page_icons = {k: i for k, _n, _s, i, _c in tools}
+        self.page_icons.update({k: i for k, _n, i, _c in bottom})
+        self._attention = set()
         self._build(tools, bottom)
         dialogs.set_host(self.root)
         from keys_popup import KeysPopup
         self.keys_popup = KeysPopup(self.root, lambda: getattr(self.page(), "own_keys", None))
-        self.toasts = dialogs.Toasts(self.content_host, bottom_offset=STATUS_H + 8)
+        self.toasts = dialogs.Toasts(self.content_host, bottom_offset=16)
         theme.on_change(self._recolour)
         if self.frameless:
             self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint
@@ -715,15 +841,12 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(self.root)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        self.titlebar = TitleBar(self)
-        self.titlebar.setVisible(self.frameless)
+        self.titlebar = TopBar(self)
+        self.titlebar.show_window_buttons(self.frameless)  # safe mode keeps Windows' own title bar
+        self.status = self.titlebar  # the running job, Pause, Stop and the update button live in the top bar
         v.addWidget(self.titlebar)
-        body = QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
-        self.rail = Rail(self, [(k, n, s, i) for k, n, s, i, _c in tools], [(k, n, i) for k, n, i, _c in bottom])
-        body.addWidget(self.rail)
         self.content_host = QWidget()
+        self.content_host.setObjectName("contenthost")
         cv = QVBoxLayout(self.content_host)
         cv.setContentsMargins(0, 0, 0, 0)
         cv.setSpacing(0)
@@ -733,27 +856,37 @@ class MainWindow(QMainWindow):
         cv.addLayout(self.banner_host)
         self.stack = QStackedWidget()
         cv.addWidget(self.stack, 1)
-        self.status = StatusBar(self)
-        cv.addWidget(self.status)
-        body.addWidget(self.content_host, 1)
-        v.addLayout(body, 1)
         self.setCentralWidget(self.root)
         self.drawer = LogDrawer(self)
         self.content_host.installEventFilter(self)
+        from home_page import GroupPage
         for key, name, _short, _icon, cls in tools:
             self._add_page(key, name, cls)
+        for gid, name, _head, _colour, _keys in tool_groups.GROUPS:
+            self._add_page(f"group:{gid}", name, lambda app, g=gid: GroupPage(app, g))
         for key, name, _icon, cls in bottom:
             if cls is not None:
                 self._add_page(key, name, cls)
-        self.rail.set_active(None)
+        self.groupbar = GroupBar(self)
+        self.groupbar.set_attention(self._attention)
+        self.toolrow = ToolRow(self)
+        self.toolrow.attention = self._attention
+        v.addWidget(self.groupbar)
+        v.addWidget(self.toolrow)
+        v.addWidget(self.content_host, 1)
 
     def _add_page(self, key, name, cls):
         holder = QWidget()
         holder.setObjectName("pagehost")
         holder.setFocusPolicy(Qt.ClickFocus)  # takes focus when shown, so no button wears a focus ring at start
         hl = QVBoxLayout(holder)
-        hl.setContentsMargins(theme.PAGE, theme.PAGE - 2, theme.PAGE, theme.PAGE)
-        page = cls(self)
+        hl.setContentsMargins(theme.PAGE + 12, theme.PAGE + 4, theme.PAGE + 12, theme.PAGE + 4)
+        holder.setProperty("group", tool_groups.group_id(key))  # the group's colour styles what's inside
+        theme.BUILDING_GROUP = tool_groups.group_id(key)
+        try:
+            page = cls(self)
+        finally:
+            theme.BUILDING_GROUP = None
         hl.addWidget(page)
         self.stack.addWidget(holder)
         self.pages[key] = page
@@ -763,13 +896,14 @@ class MainWindow(QMainWindow):
         self.banner_host.addWidget(widget)
 
     # ----- pages -----
-    def rail_clicked(self, key):
-        if key == "log":
-            self.toggle_drawer()
-        elif key == "keys":
-            self.keys_popup.toggle()
-        else:
+    def pill_clicked(self):
+        """The job pill opens the tool the job belongs to (or the log, for a job that has no screen)."""
+        job = self.queue.current or self.queue.last
+        key = getattr(job, "page_key", None) if job else None
+        if key in self.pages and key != self.current_key:
             self.show_page(key)
+        else:
+            self.toggle_drawer()
 
     def show_page(self, key):
         if key not in self.pages:
@@ -786,8 +920,13 @@ class MainWindow(QMainWindow):
                 pass
         self.current_key = key
         self.stack.setCurrentWidget(self.pages[key].parentWidget())
-        self.rail.set_active(key)
-        self.titlebar.screen_name.setText("·  " + self.page_titles[key])
+        group = tool_groups.group_of(key)
+        self.groupbar.set_active("home" if key == "home" else group[0] if group else None)
+        if tool_groups.group_of(key) and not key.startswith("group:"):
+            recent = [key] + [k for k in settings.load().get("recent_tools", []) if k != key]
+            settings.save({"recent_tools": recent[:8]})
+        self.toolrow.show_for(key)
+        self.titlebar.set_active(key if key in ("look", "settings") else None)
         self.setWindowTitle(f"Media Toolbox · {self.page_titles[key]}")
         self.pages[key].set_panels_hidden(self.panels_hidden)
         self.pages[key].parentWidget().setFocus()
@@ -798,12 +937,22 @@ class MainWindow(QMainWindow):
         return self.pages.get(self.current_key)
 
     def set_attention(self, key, on):
-        self.rail.set_attention(key, on)
+        """A dot on a tool's tab (and its group's) when it has something to show you."""
+        (self._attention.add if on else self._attention.discard)(key)
+        if not hasattr(self, "groupbar"):
+            return  # a screen asked while the window is still being built; the bars read the set when made
+        self.groupbar.set_attention(self._attention)
+        self.toolrow.attention = self._attention
+        if self.current_key:
+            self.toolrow.show_for(self.current_key)
 
     # ----- jobs -----
     def start(self, job):
         """Run a job now, or add it to the queue when another one is running."""
         queued = self.queue.busy()
+        if not getattr(job, "page_key", None):
+            # the job pill takes the tool's colour and opens it when clicked
+            job.page_key = job.page if isinstance(job.page, str) and job.page in self.pages else self.current_key
         self.queue.add(job)
         if queued:
             self.toast(f"Added to the queue: {job.title}", "info")
@@ -816,19 +965,7 @@ class MainWindow(QMainWindow):
                 page.queue_changed(busy)
             except Exception as exc:
                 self.log(f"ERROR: {exc}")
-        self.status.refresh()
-
-    def update_pills(self, job, waiting, share=None, state="run"):
-        layout = self.titlebar.pills
-        while layout.count() < 1:
-            layout.addWidget(Pill(self.toggle_drawer))
-        pill = layout.itemAt(0).widget()
-        if job is None:
-            pill.hide()
-            return
-        count = f" {job.done_count}/{job.total}" if job.total and not job.size else ""
-        pill.set(f"{job.short}{count}" + (f" · +{waiting}" if waiting else ""), share, state)
-        pill.show()
+        self.titlebar.refresh()
 
     # ----- log, toasts, thread-safe calls -----
     def log(self, msg):
@@ -870,12 +1007,12 @@ class MainWindow(QMainWindow):
             self._drawer_anim = anim
         else:
             self.drawer.hide()
-        self.rail.buttons["log"].setProperty("active", "true" if show else "false")
-        self.rail.set_active(self.current_key) if not show else repolish(self.rail.buttons["log"])
+        self.titlebar.set_active("log" if show else (self.current_key if self.current_key in ("look", "settings")
+                                                     else None))
 
     def _place_drawer(self):
         h = self.content_host
-        self.drawer.setGeometry(0, h.height() - STATUS_H - DRAWER_H, h.width(), DRAWER_H)
+        self.drawer.setGeometry(0, h.height() - DRAWER_H, h.width(), DRAWER_H)
 
     def undo_move(self, entry_id=None):
         entry = movelog.last_undoable() if entry_id is None else next(
@@ -895,8 +1032,12 @@ class MainWindow(QMainWindow):
 
     # ----- look -----
     def _recolour(self):
-        self.rail.refresh_icons()
         self.titlebar.refresh_icons()
+        for w in (self.groupbar, self.toolrow):
+            w.update()
+            for c in w.findChildren(QAbstractButton):
+                c.updateGeometry()
+                c.update()
         self.update()
 
     # ----- window -----
@@ -916,23 +1057,28 @@ class MainWindow(QMainWindow):
                     self.setGeometry(self.screen().availableGeometry())
             else:
                 self.showNormal()
-            self.titlebar.setVisible(self.frameless)
+            self.titlebar.show_window_buttons(self.frameless)
         else:
             self._was_maximized = self.isMaximized() or self._maxed
-            self.titlebar.setVisible(False)  # full screen hides the strip
+            self.titlebar.show_window_buttons(False)  # full screen keeps the job pill, not the window buttons
             self.showFullScreen()
         self._frame_changed()
 
+    def _show_tabs(self):
+        on = not self.panels_hidden and not settings.load().get("rail_hidden", False)
+        self.groupbar.setVisible(on)
+        self.toolrow.setVisible(on)
+
     def toggle_panels(self):
         self.panels_hidden = not self.panels_hidden
-        self.rail.setVisible(not self.panels_hidden and not settings.load().get("rail_hidden", False))
+        self._show_tabs()
         if self.page():
             self.page().set_panels_hidden(self.panels_hidden)
 
     def toggle_rail(self):
-        hidden = not settings.load().get("rail_hidden", False)
-        settings.save({"rail_hidden": hidden})
-        self.rail.setVisible(not hidden)
+        """M: hide or show the two rows of tabs (remembered)."""
+        settings.save({"rail_hidden": not settings.load().get("rail_hidden", False)})
+        self._show_tabs()
 
     def _restore_geometry(self):
         from PySide6.QtCore import QByteArray
@@ -953,7 +1099,7 @@ class MainWindow(QMainWindow):
             self._normal_geometry = self.geometry()
             self._maxed = True
             self.setGeometry(avail)
-        self.rail.setVisible(not settings.load().get("rail_hidden", False))
+        self._show_tabs()
 
     def eventFilter(self, obj, event):
         if obj is self.content_host and event.type() == QEvent.Resize and self.drawer.isVisible():
@@ -1210,7 +1356,7 @@ class MainWindow(QMainWindow):
             # dragging a maximised window: back to its normal size, under the pointer
             ratio = (global_pos.x() - self.x()) / max(1, self.width())
             self.toggle_maximized()
-            self.move(int(global_pos.x() - self.width() * ratio), global_pos.y() - TITLE_H // 2)
+            self.move(int(global_pos.x() - self.width() * ratio), global_pos.y() - TOP_H // 2)
         if self.windowHandle():
             self.windowHandle().startSystemMove()
 

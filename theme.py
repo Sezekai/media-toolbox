@@ -10,6 +10,7 @@ import tempfile
 from PySide6.QtGui import QColor, QFont, QPalette
 
 import appearance
+import tool_groups
 
 # ----- fixed sizes from DESIGN.md -----
 GAP = 8           # between controls and between panels
@@ -17,7 +18,7 @@ PAD = 10          # inside panels
 PAGE = 12         # around the page
 LABEL_W = 88      # the shared label column in toolbars
 ICON = 16         # icons in controls
-RAIL_ICON = 19    # icons in the rail
+RAIL_ICON = 19    # larger icons (empty states)
 
 # ----- tokens, set by use() -----
 THEME = None
@@ -30,6 +31,7 @@ ON_ACCENT = "#0b0c0f"
 TINT_SELECT = TINT_TICK = TINT_PILL = TINT_HOVER = "#000000"
 OUTLINE, OUTLINE_W, HIGHLIGHT = "#000000", 2, "#000000"
 FAMILY, MONO = "Inter", "JetBrains Mono"
+HEAD, TABS, LABELS = "Doto", "Unbounded", "Geist Mono"   # headings, group names, small capital labels
 FONT_SIZE = 13
 CONTROL_H, ROW_H = 28, 24
 R_CONTROL, R_PANEL = 6, 10
@@ -118,6 +120,64 @@ def font(role="body", bold=False):
     return f
 
 
+def head_font(size=38):
+    """Doto, the dot-matrix face, for screen names, Home's group headings and big numbers."""
+    f = QFont(HEAD)
+    f.setPixelSize(size)
+    f.setWeight(QFont.Weight.Normal)  # the bundled file is the Black weight, registered as the only face
+    return f
+
+
+def tabs_font(size=12):
+    f = QFont(TABS)
+    f.setPixelSize(size)
+    f.setWeight(QFont.Weight.Normal)  # the SemiBold weight, registered as the only face
+    return f
+
+
+def label_font(size=11):
+    """Geist Mono in small capitals with a little tracking: the job pill and small labels."""
+    f = QFont(LABELS)
+    f.setPixelSize(size)
+    f.setWeight(QFont.Weight.Normal)
+    f.setCapitalization(QFont.AllUppercase)
+    f.setLetterSpacing(QFont.AbsoluteSpacing, 1.0)
+    return f
+
+
+BUILDING_GROUP = None  # the group of the screen being built, for widgets that read their colour before they're placed
+
+
+def accent_of(widget):
+    """The colour of the group a widget's screen belongs to (its tools, ticks and progress), else the accent."""
+    w = widget
+    while w is not None:
+        g = w.property("group") if hasattr(w, "property") else None
+        if g:
+            group = tool_groups.BY_ID.get(g)
+            return group[3] if group else ACCENT
+        w = w.parentWidget() if hasattr(w, "parentWidget") else None
+    group = tool_groups.BY_ID.get(BUILDING_GROUP)
+    return group[3] if group else ACCENT
+
+
+def ink(colour):
+    """A group colour used as text: as it is on dark grounds, deepened on light ones so it stays readable."""
+    return mix(colour, "#000000", 0.42) if LIGHT else colour
+
+
+def tint_of(widget, amount=0.17):
+    """The tint behind ticked rows, in the group's colour."""
+    acc = accent_of(widget)
+    return TINT_TICK if acc == ACCENT else mix(FIELD, acc, amount)
+
+
+def outline_of(widget):
+    """The selected item's outline, in the group's colour (the theme's outline outside the groups)."""
+    acc = accent_of(widget)
+    return OUTLINE if acc == ACCENT else acc
+
+
 def mono_font(size=None):
     f = QFont(MONO)
     f.setPixelSize(size or text_px("caption"))
@@ -159,6 +219,10 @@ def _resolve_family():
     wanted = THEME["font"]["family"]
     FAMILY = wanted if wanted in available else "Inter"  # a missing font falls back to Inter
     MONO = "JetBrains Mono" if "JetBrains Mono" in available else "Consolas"
+    global HEAD, TABS, LABELS
+    HEAD = "Doto" if "Doto" in available else FAMILY
+    TABS = "Unbounded" if "Unbounded" in available else FAMILY
+    LABELS = "Geist Mono" if "Geist Mono" in available else MONO
 
 
 def _palette():
@@ -207,6 +271,49 @@ def _tri(colour, up):
                 lambda d, k: d.polygon([(x * k, y * k) for x, y in pts], fill=colour))
 
 
+def _dots():
+    """The dot-grid ground: one faint dot every 16 px, tiled behind the screens."""
+    colour = mix(GROUND, TEXT, 0.11 if not LIGHT else 0.16)
+    path = os.path.join(tempfile.gettempdir(), f"mediatoolbox3_dots_{colour.lstrip('#')}.png")
+    if not os.path.exists(path):
+        from PIL import Image, ImageDraw
+        rgb = QColor(colour)
+        for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
+            img = Image.new("RGB", (16 * scale, 16 * scale), QColor(GROUND).getRgb()[:3])
+            d = ImageDraw.Draw(img)
+            c = 8 * scale
+            r = max(1, scale) * 0.55 + 0.45
+            d.ellipse([c - r, c - r, c + r, c + r], fill=(rgb.red(), rgb.green(), rgb.blue()))
+            img.save(path.replace(".png", f"{suffix}.png"))
+    return path.replace("\\", "/")
+
+
+def _group_rules():
+    """Inside a group's screens, its colour takes the accent's place: ticks, selection, progress, tags, sliders."""
+    out = []
+    for gid, _name, _head, c, _keys in tool_groups.GROUPS:
+        w = f'QWidget[group="{gid}"]'
+        sel = mix(FIELD, c, 0.16)
+        check = _check("#111111")
+        out.append(f"""
+    {w} QCheckBox::indicator:checked, {w} QTreeView::indicator:checked, {w} QListView::indicator:checked,
+    {w} QTableView::indicator:checked {{ background: {c}; border: 1px solid {c}; image: url("{check}"); }}
+    {w} QRadioButton::indicator:checked {{ background: {c}; border: 4px solid {FIELD}; }}
+    {w} QTreeView::item:selected, {w} QListView::item:selected, {w} QTableView::item:selected,
+    {w} QTreeView::branch:selected {{ background: {sel}; }}
+    {w} QTreeView, {w} QListView, {w} QTableView {{ selection-background-color: {sel}; }}
+    {w} QProgressBar::chunk {{ background: {c}; }}
+    {w} QSlider::sub-page:horizontal {{ background: {c}; }}
+    {w} QTabBar::tab:selected {{ border-bottom: 2px solid {c}; }}
+    {w} QLabel[role="accent"] {{ color: {c}; }}
+    {w} QLabel[tag="acc"] {{ background: {c}; color: #111111; }}
+    {w} QPushButton[active="true"], {w} QPushButton[kind="ghost"][active="true"] {{ color: {c}; border: 1px solid {c}; }}
+    {w} QFrame#ipane[best="true"], {w} QFrame#ctile[best="true"], {w} QFrame#copy[best="true"] {{ border-color: {c}; }}
+    {w} QFrame#selbar {{ background: {mix(PANEL, c, 0.08)}; border: 1px solid {mix(PANEL, c, 0.3)}; }}
+    QFrame#hometile[group="{gid}"]:hover, QFrame#hometile[group="{gid}"]:focus {{ border: 1px solid {c}; }}""")
+    return "\n".join(out)
+
+
 def _tag(name, colour, fill):
     fc = text_px("caption")
     return (f'QLabel[tag="{name}"] {{ background: {fill}; color: {colour}; border-radius: 10px; padding: 0px 8px; '
@@ -215,6 +322,7 @@ def _tag(name, colour, fill):
 
 def stylesheet():
     rh, rc, rp = ROW_H, R_CONTROL, R_PANEL
+    fpad = max(8, rc - 2)  # text in a pill-shaped field starts clear of the curve
     inner = CONTROL_H - 2  # inside a one-pixel border
     ow = OUTLINE_W  # the focus ring and selection outline
     g = grad()
@@ -226,7 +334,9 @@ def stylesheet():
     return f"""
     * {{ outline: 0; }}
     QWidget {{ color: {TEXT}; font-family: "{FAMILY}"; font-size: {fs}px; }}
-    QMainWindow, QWidget#root, QStackedWidget, QWidget#page, QWidget#pagehost {{ background: {GROUND}; }}
+    QMainWindow {{ background: {GROUND}; }}
+    QWidget#root {{ background-color: {GROUND}; background-image: url("{_dots()}"); }}
+    QStackedWidget, QWidget#page, QWidget#pagehost, QWidget#contenthost {{ background: transparent; }}
     QLabel#drophint {{ background: {mix(GROUND, HIGHLIGHT, 0.14)}; border: 2px dashed {OUTLINE};
         border-radius: {rp}px; color: {TEXT}; font-size: {text_px("title") + 2}px; font-weight: 600; }}
     QFrame#setrow {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rc + 2}px; }}
@@ -246,6 +356,9 @@ def stylesheet():
     QWidget#root[framed="true"] {{ border: 1px solid {LINE2}; }}
     QLabel {{ background: transparent; }}
     QLabel[role="title"] {{ font-size: {text_px('title')}px; font-weight: 700; }}
+    QLabel[role="screen"] {{ font-family: "{HEAD}"; font-size: 38px; font-weight: 400; color: {TEXT}; }}
+    QLabel[role="hhead"] {{ font-family: "{HEAD}"; font-size: 22px; font-weight: 400; }}
+    QLabel[role="label"] {{ font-family: "{LABELS}"; font-size: 11px; color: {SEC}; }}
     QLabel[role="heading"] {{ font-weight: 600; }}
     QLabel[role="muted"] {{ color: {SEC}; }}
     QLabel[role="caption"] {{ color: {FAINT}; font-size: {fc}px; }}
@@ -259,6 +372,15 @@ def stylesheet():
     {tags}
 
     QFrame#titlebar {{ background: {GROUND}; border-bottom: 1px solid {LINE}; }}
+    QFrame#topbar {{ background: {RAIL}; border: none; }}
+    QLabel#brand {{ font-family: "{HEAD}"; font-size: 19px; color: {TEXT}; padding-top: 1px; }}
+    QFrame#catbar {{ background: {RAIL}; border: none; border-bottom: 1px solid {mix(RAIL, LINE, 0.8)}; }}
+    QFrame#toolrow {{ background: {RAIL}; border: none; border-bottom: 1px solid {mix(RAIL, LINE, 0.8)}; }}
+    QPushButton#roundbtn {{ background: transparent; border: 1px solid transparent; border-radius: 15px; padding: 0px;
+        min-width: 30px; max-width: 30px; min-height: 28px; max-height: 28px; }}
+    QPushButton#roundbtn:hover {{ background: {RAISED2}; }}
+    QPushButton#roundbtn[active="true"] {{ background: {RAISED}; border: 1px solid {LINE2}; }}
+    QFrame#hometile {{ background: {PANEL}; border: 1px solid {mix(PANEL, LINE, 0.9)}; border-radius: {rp}px; }}
     QLabel#appname {{ font-size: 12px; font-weight: 600; color: {TEXT}; }}
     QLabel#screenname {{ font-size: 12px; color: {FAINT}; }}
     QPushButton#winbtn, QPushButton#winclose {{ background: {GROUND}; border: none; border-radius: 0px; padding: 0px;
@@ -269,12 +391,6 @@ def stylesheet():
         min-height: 20px; max-height: 20px; color: {SEC}; font-size: {fc}px; font-weight: 400; }}
     QPushButton#pill:hover {{ background: {TINT_PILL}; color: {TEXT}; }}
 
-    QFrame#rail {{ background: {RAIL}; border-right: 1px solid {LINE}; }}
-    QToolButton#railbtn {{ background: transparent; border: none; border-radius: {rc}px; color: {SEC};
-        font-size: 11px; font-weight: 400; padding: 5px 0px 4px 0px; min-height: 0px; max-height: 1000px; }}
-    QToolButton#railbtn:hover {{ background: {RAISED}; color: {TEXT}; }}
-    QToolButton#railbtn[active="true"] {{ background: {RAISED}; color: {TEXT}; }}
-    QToolButton#railbtn:focus {{ border: {ow}px solid {OUTLINE}; padding: {max(0, 5 - ow)}px 0px {max(0, 4 - ow)}px 0px; }}
 
     QFrame#toolbar, QFrame#panel, QFrame#card {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
     QFrame#homecard {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
@@ -290,7 +406,6 @@ def stylesheet():
     QFrame#preview, QLabel#stage, QWidget#stage {{ background: {STAGE}; border: 1px solid {LINE};
         border-radius: {max(0, rc - 1)}px; }}
     QFrame#divider {{ background: {LINE}; border: none; }}
-    QFrame#statusbar {{ background: {PANEL}; border-top: 1px solid {LINE}; }}
     QFrame#drawer {{ background: {PANEL}; border-top: 1px solid {LINE2}; }}
     QFrame#selbar {{ background: {mix(PANEL, ACCENT, 0.08)}; border: 1px solid {mix(PANEL, ACCENT, 0.26)};
         border-radius: {rc}px; }}
@@ -331,11 +446,13 @@ def stylesheet():
     QPushButton#segbtn:focus {{ border: {ow}px solid {OUTLINE}; padding: 0px {10 - ow}px; }}
 
     QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {FIELD}; color: {TEXT}; border: 1px solid {LINE2};
-        border-radius: {rc}px; padding: 0px 8px; min-height: {inner}px; max-height: {inner}px;
+        border-radius: {rc}px; padding: 0px {fpad}px; min-height: {inner}px; max-height: {inner}px;
         selection-background-color: {TINT_TICK}; selection-color: {TEXT}; }}
     QComboBox {{ background: {RAISED}; padding-right: 26px; }}
+    QSpinBox, QDoubleSpinBox {{ padding: 0px 8px; }}
+    QSpinBox:focus, QDoubleSpinBox:focus {{ padding: 0px {max(0, 9 - ow)}px; }}
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: {ow}px solid {OUTLINE};
-        padding: 0px {max(0, 9 - ow)}px; }}
+        padding: 0px {max(0, fpad + 1 - ow)}px; }}
     QComboBox:focus {{ padding-right: 25px; }}
     QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {FAINT}; }}
     QLineEdit#mono {{ font-family: "{MONO}"; font-size: {fc}px; }}
@@ -348,7 +465,7 @@ def stylesheet():
 
     QCheckBox, QRadioButton {{ spacing: 8px; background: transparent; }}
     QCheckBox::indicator, QTreeView::indicator, QListView::indicator, QTableView::indicator {{
-        width: 14px; height: 14px; border-radius: 3px; border: 1px solid {LINE2}; background: {FIELD}; }}
+        width: 14px; height: 14px; border-radius: {min(7, max(3, rc // 2))}px; border: 1px solid {LINE2}; background: {FIELD}; }}
     QCheckBox::indicator:hover {{ border: 1px solid {SEC}; }}
     QCheckBox:focus {{ color: {TEXT}; }}
     QCheckBox::indicator:focus {{ border: {ow}px solid {OUTLINE}; }}
@@ -361,6 +478,7 @@ def stylesheet():
     QTreeView, QListView, QTableView {{ background: {FIELD}; color: {TEXT}; border: 1px solid {LINE};
         border-radius: {rc}px; selection-background-color: {TINT_SELECT}; selection-color: {TEXT};
         alternate-background-color: {FIELD}; gridline-color: {LINE}; }}
+    QTreeView, QListView, QTableView {{ font-size: {fc}px; }}
     QTreeView::item, QListView::item, QTableView::item {{ min-height: {rh}px; padding: 0px 4px; border: none; }}
     QTreeView::item:hover, QListView::item:hover, QTableView::item:hover {{ background: {TINT_HOVER}; }}
     QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {{
@@ -370,8 +488,9 @@ def stylesheet():
     QListView#grid::item, QListView#grid::item:selected, QListView#grid::item:hover {{ background: transparent; border: none; }}
     QTreeView::branch {{ background: transparent; }}
     QHeaderView {{ background: {PANEL}; border: none; }}
-    QHeaderView::section {{ background: {PANEL}; color: {SEC}; border: none; border-bottom: 1px solid {LINE};
-        border-right: 1px solid {LINE}; padding: 0px 8px; min-height: {rh}px; font-size: {fc}px; font-weight: 600; }}
+    QHeaderView::section {{ background: {PANEL}; color: {FAINT}; border: none; border-bottom: 1px solid {LINE};
+        border-right: 1px solid {mix(PANEL, LINE, 0.6)}; padding: 0px 8px; min-height: {rh + 2}px;
+        font-family: "{LABELS}"; font-size: 10px; font-weight: 400; }}
     QHeaderView::section:last {{ border-right: none; }}
     QHeaderView::up-arrow {{ image: url("{_tri(ACCENT, True)}"); width: 10px; height: 10px; }}
     QHeaderView::down-arrow {{ image: url("{_tri(ACCENT, False)}"); width: 10px; height: 10px; }}
@@ -408,6 +527,7 @@ def stylesheet():
     QMenu::item:disabled {{ color: {FAINT}; }}
     QMenu::separator {{ height: 1px; background: {LINE}; margin: 4px 6px; }}
     QToolTip {{ background: {PANEL}; color: {TEXT}; border: 1px solid {LINE2}; padding: 4px 6px; }}
+    {_group_rules()}
     """
 
 

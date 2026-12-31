@@ -609,7 +609,7 @@ class DuplicatesPage(ToolPage):
             item.setText(1, state or "To check")
             if not state:
                 item.setCheckState(0, Qt.Checked)
-            colour = {"Checking": theme.ACCENT, "Failed": theme.DANGER, "Queued": theme.SEC}.get(state, theme.FAINT)
+            colour = {"Checking": theme.accent_of(self), "Failed": theme.DANGER, "Queued": theme.SEC}.get(state, theme.FAINT)
         item.setForeground(1, QColor(colour))
 
     def _file_items(self):
@@ -869,7 +869,7 @@ class DuplicatesPage(ToolPage):
                 row.setText(0, item["name"] + ("   · best copy" if item["best"] else "")
                             + ("   · picked" if item.get("picked") else ""))
                 if item["best"]:
-                    row.setForeground(0, QColor(theme.ACCENT))
+                    row.setForeground(0, QColor(theme.accent_of(self)))
                 row.setToolTip(0, item["path"])
                 row.setData(0, ROW_PATH, item["path"])
                 row.setData(0, ROW_GROUP, group["key"])

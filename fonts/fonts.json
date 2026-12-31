@@ -397,5 +397,41 @@
     "file": "jetbrains-mono/jetbrains-mono-700.ttf"
    }
   ]
+ },
+ {
+  "id": "doto",
+  "family": "Doto",
+  "mono": false,
+  "ui": false,
+  "files": [
+   {
+    "weight": 400,
+    "file": "doto/doto-900.ttf"
+   }
+  ]
+ },
+ {
+  "id": "unbounded",
+  "family": "Unbounded",
+  "mono": false,
+  "ui": false,
+  "files": [
+   {
+    "weight": 400,
+    "file": "unbounded/unbounded-600.ttf"
+   }
+  ]
+ },
+ {
+  "id": "geist-mono",
+  "family": "Geist Mono",
+  "mono": true,
+  "ui": false,
+  "files": [
+   {
+    "weight": 400,
+    "file": "geist-mono/geist-mono-500.ttf"
+   }
+  ]
  }
 ]

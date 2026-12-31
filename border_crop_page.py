@@ -130,7 +130,7 @@ class CropEditor(QWidget):
             inner.addRect(self._to_screen(b))
             path = path.subtracted(inner)
         p.fillPath(path, dim)
-        acc = QColor(theme.ACCENT)
+        acc = QColor(theme.accent_of(self))
         for i, b in enumerate(self.crop.boxes):
             r = self._to_screen(b)
             p.setPen(QPen(acc if i == self.selected else QColor(255, 255, 255, 200), 2 if i == self.selected else 1.5))
@@ -532,7 +532,7 @@ class CropBordersPage(Page):
             inner.addRect(QRectF(r.x() + b[0] * s, r.y() + b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s))
             path_ = path_.subtracted(inner)
         p.fillPath(path_, QColor(0, 0, 0, 150))
-        p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+        p.setPen(QPen(QColor(theme.accent_of(self)), 1.5))
         for b in crop.boxes:
             p.drawRect(QRectF(r.x() + b[0] * s, r.y() + b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s))
         p.end()

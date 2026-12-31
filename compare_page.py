@@ -714,7 +714,7 @@ class ComparePage(Page):
         self.listen_to = index
         for k, t in enumerate(self.grid.tiles):
             t.listen.setChecked(k == index)
-            t.listen.setIcon(icons.icon("sound", theme.ACCENT if k == index else theme.SEC, 16))
+            t.listen.setIcon(icons.icon("sound", theme.accent_of(self) if k == index else theme.SEC, 16))
         if self.playing:
             self._sync(force=True)
         if not quiet:

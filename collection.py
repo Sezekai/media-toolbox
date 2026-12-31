@@ -130,13 +130,13 @@ class Model(QAbstractTableModel):
         if role == Qt.CheckStateRole and index.column() == 0:
             return Qt.Checked if item["ticked"] else Qt.Unchecked
         if role == Qt.BackgroundRole and item["ticked"]:
-            return QColor(theme.TINT_TICK)
+            return QColor(theme.tint_of(getattr(self, "owner", None)))
         if role == Qt.ForegroundRole:
             if col.key == "status":
-                return QColor({"Done": theme.OK, "Failed": theme.DANGER, "Working": theme.ACCENT}.get(
-                    item.get("status"), theme.FAINT))
+                return QColor({"Done": theme.OK, "Failed": theme.DANGER,
+                               "Working": theme.accent_of(getattr(self, "owner", None))}.get(item.get("status"), theme.FAINT))
             if item.get("own") and col.key in ("gif", "settings"):
-                return QColor(theme.ACCENT)  # a video's own values show in the accent
+                return QColor(theme.accent_of(getattr(self, "owner", None)))  # own values show in the accent
             if index.column() > 0:
                 return QColor(theme.SEC)
         if role == Qt.TextAlignmentRole:
@@ -483,7 +483,7 @@ class FolderTree(QTreeWidget):
             node = QTreeWidgetItem([Path(root).name or str(root), str(c.get("", 0)), ""])
             node.setToolTip(0, str(root))
             node.setData(0, Qt.UserRole, (str(root), None))
-            node.setIcon(0, icons.icon(self.file_icon if Path(root).is_file() else "folder", theme.ACCENT, 16))
+            node.setIcon(0, icons.icon(self.file_icon if Path(root).is_file() else "folder", theme.accent_of(self), 16))
             self._style_count(node)
             self.addTopLevelItem(node)
             x = QPushButton()
@@ -582,8 +582,8 @@ class GridDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         card = QPainterPath()
         card.addRoundedRect(r, theme.R_PANEL, theme.R_PANEL)
-        p.fillPath(card, QColor(theme.TINT_TICK if item["ticked"] else theme.RAISED))
-        p.setPen(QPen(QColor(theme.OUTLINE if selected else theme.LINE), theme.OUTLINE_W if selected else 1))
+        p.fillPath(card, QColor(theme.tint_of(self.coll) if item["ticked"] else theme.RAISED))
+        p.setPen(QPen(QColor(theme.outline_of(self.coll) if selected else theme.LINE), theme.OUTLINE_W if selected else 1))
         p.drawPath(card)
         thumb = QRect(r.x() + 6, r.y() + 6, r.width() - 12, int(s * 0.75))
         clip = QPainterPath()
@@ -607,15 +607,15 @@ class GridDelegate(QStyledItemDelegate):
         path = QPainterPath()
         path.addRoundedRect(box, 4, 4)
         if item["ticked"]:
-            p.fillPath(path, theme.qgradient(18, 18))
-            p.drawPixmap(box.x() + 2, box.y() + 2, icons.pixmap("check", theme.ON_ACCENT, 14))
+            p.fillPath(path, QColor(theme.accent_of(self.coll)))
+            p.drawPixmap(box.x() + 2, box.y() + 2, icons.pixmap("check", "#111111", 14))
         else:
             p.fillPath(path, QColor(0, 0, 0, 110))
             p.setPen(QPen(QColor(255, 255, 255, 150), 1))
             p.drawPath(path)
         status = item.get("status")
         if status:
-            colour = {"Done": theme.OK, "Failed": theme.DANGER, "Working": theme.ACCENT}.get(status, theme.SEC)
+            colour = {"Done": theme.OK, "Failed": theme.DANGER, "Working": theme.accent_of(self.coll)}.get(status, theme.SEC)
             fm = p.fontMetrics()
             w = fm.horizontalAdvance(status) + 14
             tag = QRect(thumb.right() - w - 4, thumb.bottom() - 22, w, 18)
@@ -844,6 +844,7 @@ class Collection(QWidget):
             if c.key not in ("name", "folder", "size", "duration", "status") and c.key not in self.filter_fields:
                 self.filter_fields[c.key] = (c.title, "text", c.text)
         self.model = Model(columns)
+        self.model.owner = self  # ticked rows and status colours follow this screen's group
         self.model.ticks_changed.connect(self._ticks)
         self.proxy = Proxy()
         self.proxy.setSourceModel(self.model)

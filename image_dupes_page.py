@@ -390,7 +390,7 @@ class ImageDupesPage(Page):
                 row.setCheckState(0, Qt.Checked if it["path"] in self.ticked else Qt.Unchecked)
                 if k == 0:
                     from PySide6.QtGui import QColor
-                    row.setForeground(1, QColor(theme.ACCENT))
+                    row.setForeground(1, QColor(theme.accent_of(self)))
                 top.addChild(row)
             top.setExpanded(True)
         self.gtree.blockSignals(False)

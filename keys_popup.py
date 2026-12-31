@@ -1,6 +1,6 @@
 """The keyboard shortcuts popup (DESIGN.md, "Keyboard shortcuts popup").
 
-K (or Keys in the rail) opens it over whatever screen is showing; K again, Esc or a click outside closes it.
+K (or the keyboard button in the top bar) opens it over whatever screen is showing; K again, Esc or a click outside closes it.
 It always fits inside the window: keys flow into more columns before anything scrolls, and a group's
 heading stays with its first key. Resizing the window reflows it."""
 from PySide6.QtCore import QEvent, QRect, Qt
@@ -14,7 +14,7 @@ from widgets import button, label
 
 KEYS = [
     ("Anywhere", [("K", "Open or close this list"), ("S", "Settings"), ("L", "Open or close the log"),
-                  ("M", "Hide or show the side rail"), ("H", "Hide toolbars and side panels, to see only the work"),
+                  ("M", "Hide or show the tabs (groups and tools)"), ("H", "Hide toolbars and side panels, to see only the work"),
                   ("F or F11", "Full screen"), ("/ or Ctrl+F", "Go to the search or filter box"),
                   ("Esc", "Close or leave, innermost first: this list, Gallery, full screen, the log, hidden panels"),
                   ("Ctrl+Z", "Undo the last move"), ("Ctrl+Shift+I", "Copy a debug report for bug reports")]),

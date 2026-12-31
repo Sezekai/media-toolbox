@@ -919,8 +919,8 @@ class LookPage(Page):
         self.font_box.clear()
         installed = set(QFontDatabase.families())
         for entry in appearance.bundled_fonts():
-            if entry.get("mono"):
-                continue
+            if entry.get("mono") or entry.get("ui") is False:
+                continue  # Doto and Unbounded are for headings and group names only
             self.font_box.addItem(entry["family"], entry["family"])
             self.font_box.setItemData(self.font_box.count() - 1, QFont(entry["family"], 11), Qt.FontRole)
         for entry in appearance.added_fonts():
