@@ -21,8 +21,11 @@ def _show(w, width, height=400):
 def test_flex_row_wraps_instead_of_squeezing():
     host = QWidget()
     row = widgets.FlexRow(host, spacing=8)
-    buttons = [QPushButton(f"A fairly long button {n}") for n in range(5)]
+    buttons = [QPushButton(f"Button {n}") for n in range(5)]
+    for b in buttons:
+        b.setFixedSize(130, 26)   # fixed sizes: the same lines whatever fonts the computer has
     label = widgets.label("Move to", "muted")
+    label.setFixedSize(50, 16)
     for b in buttons[:3]:
         row.addWidget(b)
     row.addStretch(1)
@@ -33,12 +36,17 @@ def test_flex_row_wraps_instead_of_squeezing():
     narrow = row.heightForWidth(300)
     assert narrow > wide                        # more lines, not narrower buttons
     _show(host, 300, narrow)
+    from PySide6.QtCore import QRect
+    row.setGeometry(QRect(0, 0, 300, narrow))   # lay out at exactly 300 px, whatever the window manager did
     for b in buttons:
         assert b.width() >= b.minimumSizeHint().width() - 1
         assert b.geometry().right() <= 300
     # a label never ends a line away from the control it names
-    assert abs(label.geometry().center().y() - buttons[3].geometry().center().y()) <= 2
-    assert row.minimumSize().width() <= max(b.sizeHint().width() for b in buttons)
+    lines = {b.geometry().top() for b in buttons}
+    assert len(lines) >= 3, [b.geometry() for b in buttons]
+    assert abs(label.geometry().center().y() - buttons[3].geometry().center().y()) <= 2, \
+        (label.geometry(), [b.geometry() for b in buttons])
+    assert row.minimumSize().width() <= 130   # as narrow as its widest item, not the whole row
 
 
 def test_flex_row_pushes_right_while_it_fits():
