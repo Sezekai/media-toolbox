@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor
 
 import icons
 import theme
-from widgets import ElidedLabel, TintDelegate, button, caption, label
+from widgets import ElidedLabel, FlexRow, TintDelegate, button, caption, label
 
 _host = None  # the main window's root widget
 
@@ -75,6 +75,8 @@ class _Overlay(QWidget):
         self.card.setFixedHeight(max(80, min(h, self.parent().height() - 48)))
 
     def run(self):
+        import widgets
+        widgets.fit_views(self.card)  # lists and tables in a dialog never scroll sideways either
         self.fit()
         self.show()
         self.raise_()
@@ -87,7 +89,7 @@ class _Overlay(QWidget):
 
 
 def _actions(overlay, confirm, cancel, kind, value_fn=lambda: True):
-    row = QHBoxLayout()
+    row = FlexRow(spacing=theme.GAP)  # wraps rather than cutting a button off
     row.addStretch(1)
     if cancel:
         c = button(cancel, "ghost")
@@ -183,7 +185,7 @@ def choose(title, text, options, cancel="Cancel"):
     overlay.v.addWidget(label(title, "heading"))
     if text:
         overlay.v.addWidget(label(text, "muted", wrap=True))
-    row = QHBoxLayout()
+    row = FlexRow(spacing=theme.GAP)
     row.addStretch(1)
     if cancel:
         c = button(cancel, "ghost")

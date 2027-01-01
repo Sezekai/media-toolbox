@@ -17,7 +17,7 @@ import time
 
 from PySide6.QtCore import QAbstractTableModel, QItemSelectionModel, QModelIndex, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QSizePolicy, QStyledItemDelegate,
+from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QStyledItemDelegate,
                                QTableView, QVBoxLayout, QWidget)
 
 import dialogs
@@ -27,7 +27,7 @@ import gdl_store as gs
 import jobs
 import paths
 from pages_common import plural
-from widgets import Segmented, button, label, line_edit
+from widgets import Segmented, button, button_row, fixed_width, label, line_edit
 
 COLUMNS = ["#", "Status", "Found in", "File", "Author", "Tweet date"]
 WHERE_TEXT = {"history": "Download history", "download folder": "Download folder", "your folders": "Your folders"}
@@ -147,37 +147,26 @@ class BookmarksList(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
-        head = QHBoxLayout()
         self.title = label("Bookmarks list", "heading")
-        head.addWidget(self.title)
-        self.info = label("", "muted")
-        self.info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        head.addWidget(self.info, 1)
+        self.info = label("", "muted", wrap=True)
         self.scan_btn = button("Scan the whole list", "primary", tip="Go through all the bookmarks without "
                                "downloading anything (a few minutes for thousands)")
         self.scan_btn.clicked.connect(self.scan)
-        head.addWidget(self.scan_btn)
         back = button("Back to options", "ghost")
         back.clicked.connect(self.closed.emit)
-        head.addWidget(back)
-        v.addLayout(head)
+        # every row wraps onto another line in a narrow window instead of being cut off
+        v.addWidget(button_row([self.title], [self.scan_btn, back]))
+        v.addWidget(self.info)
 
-        bar = QHBoxLayout()
         self.filter = Segmented([("all", "All"), ("missing", "Missing"), ("have", "Have")], "all")
         self.filter.changed.connect(lambda _v: self.apply_filter())
-        bar.addWidget(self.filter)
         self.search = line_edit("", "Search names and authors")
-        self.search.setMinimumWidth(220)
-        self.search.setMaximumWidth(300)
+        fixed_width(self.search, 240)
         self.search.textChanged.connect(lambda _t: self._search_timer.start())
-        bar.addWidget(self.search)
         self.next_btn = button("Next missing ↓", "ghost", tip="Jump to the next red row below (N; Shift+N goes up)")
         self.next_btn.clicked.connect(lambda: self.jump(1))
-        bar.addWidget(self.next_btn)
-        bar.addStretch(1)
         self.counts = label("", "caption")
-        bar.addWidget(self.counts)
-        v.addLayout(bar)
+        v.addWidget(button_row([self.filter, self.search, self.next_btn], [self.counts]))
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(250)
@@ -201,21 +190,14 @@ class BookmarksList(QWidget):
         self.table.selectionModel().selectionChanged.connect(lambda *_a: self._selection_changed())
         v.addWidget(self.table, 1)
 
-        acts = QHBoxLayout()
         self.sel_info = label("Pick a row.", "muted", wrap=True)
-        self.sel_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        acts.addWidget(self.sel_info, 1)
+        v.addWidget(self.sel_info)
         self.mark_older = button("Mark this and everything older as downloaded",
                                  tip="Everything from the picked row down is remembered as downloaded")
         self.mark_older.clicked.connect(self.mark_from_here)
         self.dl_newer = button("Download everything newer, up to here", "primary",
                                tip="Every red row from the top down to the picked row downloads")
         self.dl_newer.clicked.connect(self.download_to_here)
-        acts.addWidget(self.mark_older)
-        acts.addWidget(self.dl_newer)
-        v.addLayout(acts)
-        acts2 = QHBoxLayout()
-        acts2.addStretch(1)
         self.dl_sel = button("Download selected", "ghost")
         self.dl_sel.clicked.connect(self.download_selected)
         self.mark_sel = button("Mark selected as downloaded", "ghost")
@@ -224,9 +206,7 @@ class BookmarksList(QWidget):
                                  tip="Take them out of the download history. Files that are in your folders still "
                                      "count as downloaded.")
         self.forget_sel.clicked.connect(self.forget_selected)
-        for b in (self.dl_sel, self.mark_sel, self.forget_sel):
-            acts2.addWidget(b)
-        v.addLayout(acts2)
+        v.addWidget(button_row([self.mark_older, self.dl_newer, self.dl_sel, self.mark_sel, self.forget_sel]))
         self._selection_changed()
 
     # ----- opening -----

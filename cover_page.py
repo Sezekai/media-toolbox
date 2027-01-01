@@ -20,7 +20,7 @@ from gif_page import Frame, fmt_time, to_pixmap
 from media_utils import VIDEO_EXTENSIONS, find_videos, open_path, probe_video
 from pages_common import ToolPage, plural
 from tool_pages import SilentPage, file_actions
-from widgets import (ElidedLabel, Segmented, button, divider, label, line_edit, muted, remember, results_panel,
+from widgets import (FlexRow, ElidedLabel, Segmented, button, divider, label, line_edit, muted, remember, results_panel,
                      tool_row, toolbar)
 
 
@@ -149,7 +149,7 @@ class CoverPage(ToolPage):
         fr = QVBoxLayout(self.frame_row)
         fr.setContentsMargins(0, 0, 0, 0)
         fr.setSpacing(6)
-        where = QHBoxLayout()
+        where = FlexRow(spacing=theme.GAP)
         where.addWidget(muted("Where in the video"))
         where.addStretch(1)
         self.time = label("", "value")

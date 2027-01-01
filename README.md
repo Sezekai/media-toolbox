@@ -4,6 +4,8 @@ Small, everyday tools for your own videos and pictures, in one portable Windows 
 
 **How it looks (2.13):** black with a faint dot grid, screen names in a dot-matrix font, and two rows of tabs at the top: Home and the four groups (Videos, Pictures, Folders, Downloads), then the open group's tools. Each group has its colour, and everything belonging to it wears it, from its tab to the ticks, selected rows and progress inside its tools. The running job is always in the pill at the top, with its progress, percentage, time elapsed and time left; click it to go to that tool. File lists are compact so you see as many rows as possible. The look before 2.13 is saved on the Look screen as "Media Toolbox 2.12".
 
+**Fits any window (2.13.1):** each screen's name and description sit beside its toolbar, so lists and previews get the height. Nothing is cut off or scrolls sideways: toolbars and button rows wrap onto another line, table columns shrink (and the least important step out) in a narrow window, and in Settings each control sits right next to its name. Text is never smaller than 13 px, and the text size on the Look screen now goes up to 18.
+
 ## What it does
 
 | Tool | What it's for |

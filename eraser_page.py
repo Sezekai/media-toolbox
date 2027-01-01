@@ -27,7 +27,7 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import Page, Segmented, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, Segmented, button, label, tool_row, toolbar
 
 ROLE = Qt.UserRole
 SAVE_MODES = [("next", "next to the original, as “… (erased)”"), ("folder", "in a folder…"),
@@ -369,9 +369,7 @@ class EraserPage(Page):
 
         # erase tools
         self.tools_erase = QWidget()
-        te = QHBoxLayout(self.tools_erase)
-        te.setContentsMargins(0, 0, 0, 0)
-        te.setSpacing(8)
+        te = FlexRow(self.tools_erase, spacing=8)  # wraps onto another line in a narrow window
         self.tool = Segmented(TOOLS, s.get("eraser_tool", "brush"))
         self.tool.changed.connect(self._tool_changed)
         te.addWidget(self.tool)
@@ -413,10 +411,8 @@ class EraserPage(Page):
 
         # watermark tools
         self.tools_wm = QWidget()
-        tw = QHBoxLayout(self.tools_wm)
-        tw.setContentsMargins(0, 0, 0, 0)
-        tw.setSpacing(8)
-        self.wm_note = label("", "muted")
+        tw = FlexRow(self.tools_wm, spacing=8)
+        self.wm_note = label("", "muted", wrap=True)
         tw.addWidget(self.wm_note, 1)
         self.fill_solid = QCheckBox("Fill in where it's too solid to see through")
         self.fill_solid.setChecked(s.get("eraser_fill_solid", True))

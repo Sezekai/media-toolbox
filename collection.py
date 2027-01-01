@@ -28,7 +28,8 @@ import settings
 import theme
 import thumbs
 from widgets import fit as widgets_fit
-from widgets import ElidedLabel, EmptyState, Segmented, TintDelegate, button, label, remember, repolish
+from widgets import fixed_width as widgets_fixed_width
+from widgets import CurrentStack, ElidedLabel, FlexRow, EmptyState, Segmented, TintDelegate, button, label, remember, repolish
 
 ITEM = Qt.UserRole + 10
 SORT = Qt.UserRole + 11
@@ -318,7 +319,7 @@ class RuleRow(QWidget):
             self.field.addItem(title, key)
         self.op = QComboBox()
         self.value = QLineEdit()
-        self.value.setFixedWidth(110)
+        widgets_fixed_width(self.value, 110)
         self.unit = QComboBox()
         rm = button("", "ghost", icons.icon("x", theme.SEC, 14), tip="Remove this rule")
         rm.setFixedWidth(30)
@@ -887,8 +888,7 @@ class Collection(QWidget):
                                  tip="Show only items that match rules like size or length")
         self.filter_btn.setCheckable(True)
         self.filter_btn.toggled.connect(self._filters_toggled)
-        bar = QHBoxLayout()
-        bar.setSpacing(theme.GAP - 2)
+        bar = FlexRow(spacing=theme.GAP - 2)  # wraps onto a second line when the list is narrow
         bar.addWidget(self.summary, 1)
         self.extra = QHBoxLayout()
         self.extra.setSpacing(theme.GAP - 2)
@@ -901,7 +901,7 @@ class Collection(QWidget):
         outer.addWidget(self.filter_bar)
 
         # the views
-        self.stack = QStackedWidget()
+        self.stack = CurrentStack()
         self.table = QTableView()
         self.table.setModel(self.proxy)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)

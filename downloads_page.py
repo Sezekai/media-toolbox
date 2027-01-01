@@ -14,7 +14,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFrame, QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QProgressBar, QSpinBox, QStackedWidget, QTreeWidget, QTreeWidgetItem,
+                               QPlainTextEdit, QProgressBar, QSpinBox, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 import browser_account as ba
@@ -32,7 +32,7 @@ import theme
 from app_pages import Box, group, setting, splitter
 from media_utils import VIDEO_EXTENSIONS, open_path, show_in_explorer
 from pages_common import plural
-from widgets import Banner, ElidedLabel, Page, Segmented, button, label, line_edit, repolish, tool_row, toolbar
+from widgets import Banner, CurrentStack, ElidedLabel, fixed_width, Page, Segmented, button, button_row, label, line_edit, repolish, tool_row, toolbar
 
 BOTH = "both"
 BROWSERS = ["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium", "safari"]
@@ -122,8 +122,6 @@ class DownloadsPage(Page):
         self.tree.itemDoubleClicked.connect(lambda item, _c: self.run() if item.data(0, ROLE) else None)
         self.tree.setFrameShape(QFrame.NoFrame)
         self.list_box.v.addWidget(self.tree, 1)
-        row = QHBoxLayout()
-        row.setSpacing(theme.GAP - 2)
         new_btn = button("New download", icon=icons.icon("plus", theme.TEXT, 16))
         new_btn.clicked.connect(self.new_download)
         self.rename_btn = button("Rename", "ghost")
@@ -131,11 +129,7 @@ class DownloadsPage(Page):
         self.delete_btn = button("", "danger-ghost", icons.icon("trash", theme.DANGER, 16),
                                  tip="Delete this download and its history (the downloaded files stay)")
         self.delete_btn.clicked.connect(self.delete)
-        row.addWidget(new_btn)
-        row.addStretch(1)
-        row.addWidget(self.rename_btn)
-        row.addWidget(self.delete_btn)
-        self.list_box.v.addLayout(row)
+        self.list_box.v.addWidget(button_row([new_btn], [self.rename_btn, self.delete_btn]))
 
         # ----- middle: the options -----
         self.opt_box = Box("Options", min_w=330)
@@ -146,7 +140,7 @@ class DownloadsPage(Page):
         self.list_holder = Box("Bookmarks list", min_w=330)
         self.list_holder.title_label.hide()
         self.list_holder.v.addWidget(self.list_view, 1)
-        self.mid = QStackedWidget()
+        self.mid = CurrentStack()  # sized by what it shows
         self.mid.addWidget(self.opt_box)
         self.mid.addWidget(self.list_holder)
 
@@ -207,7 +201,7 @@ class DownloadsPage(Page):
             self.browser.addItem(b.capitalize(), b)
         self.browser.currentIndexChanged.connect(lambda _i: self._set("browser", self.browser.currentData()))
         self.profile = line_edit("", "Profile")
-        self.profile.setFixedWidth(110)
+        fixed_width(self.profile, 110)
         self.profile.editingFinished.connect(lambda: self._set("profile", self.profile.text().strip()))
         self.cookies = line_edit("", "cookies.txt")
         self.cookies.setMinimumWidth(140)
@@ -247,7 +241,7 @@ class DownloadsPage(Page):
         self.w["stop_after"].setRange(0, 100000)
         self.w["stop_after"].setSpecialValueText("Never")
         self.w["stop_after"].setSuffix(" in a row")
-        self.w["stop_after"].setFixedWidth(130)
+        fixed_width(self.w["stop_after"], 130)
         self.w["stop_after"].valueChanged.connect(lambda n: self._set("stop_after", n))
         self.stop_card, self.stop_note = setting(
             v, "Stop after", "Twitter: tweets in a row that you already have (history, download folder, your "
@@ -289,7 +283,7 @@ class DownloadsPage(Page):
         self.w["first"] = QSpinBox()
         self.w["first"].setRange(0, 1000000)
         self.w["first"].setSpecialValueText("All")
-        self.w["first"].setFixedWidth(110)
+        fixed_width(self.w["first"], 110)
         self.w["first"].valueChanged.connect(lambda n: self._set("first", n))
         setting(v, "Only the first", "Files, newest first.", self.w["first"])
         self.size_min = line_edit("", "e.g. 50k", width=90)
@@ -304,12 +298,12 @@ class DownloadsPage(Page):
         self.w["wait"].setRange(0, 120)
         self.w["wait"].setDecimals(1)
         self.w["wait"].setSuffix(" s")
-        self.w["wait"].setFixedWidth(90)
+        fixed_width(self.w["wait"], 90)
         self.w["wait"].valueChanged.connect(lambda n: self._set("wait", n))
         self.w["retries"] = QSpinBox()
         self.w["retries"].setRange(-1, 100)
         self.w["retries"].setSpecialValueText("Forever")
-        self.w["retries"].setFixedWidth(90)
+        fixed_width(self.w["retries"], 90)
         self.w["retries"].valueChanged.connect(lambda n: self._set("retries", n))
         setting(v, "Speed and patience", "Speed limit per second, a wait between requests (helps with rate "
                 "limits) and how often to retry.", self.rate, self.w["wait"], self.w["retries"])
@@ -372,28 +366,24 @@ class DownloadsPage(Page):
         v.addWidget(self.counts)
         self.files = QListWidget()
         self.files.setTextElideMode(Qt.ElideMiddle)
-        self.files.setMinimumHeight(120)
+        self.files.setMinimumHeight(60)
         self._files_hint()
         self.files.itemDoubleClicked.connect(lambda it: open_path(it.data(ROLE)) if it.data(ROLE) else None)
         v.addWidget(self.files, 1)
-        row = QHBoxLayout()
         self.open_run = button("Open the folder", icon=icons.icon("folder", theme.TEXT, 16))
         self.open_run.clicked.connect(self._open_run_folder)
         self.show_file = button("Show in Explorer", "ghost")
         self.show_file.clicked.connect(lambda: self.files.currentItem() and self.files.currentItem().data(ROLE)
                                        and show_in_explorer(self.files.currentItem().data(ROLE)))
-        row.addWidget(self.open_run)
-        row.addWidget(self.show_file)
-        row.addStretch(1)
         self.history_log_btn = button("History log", icon=icons.icon("history", theme.TEXT, 16),
                                       tip="Everything every download has done, kept for good")
         self.history_log_btn.clicked.connect(lambda: gdl_history_ui.show(self))
-        row.addWidget(self.history_log_btn)
-        v.addLayout(row)
+        v.addWidget(button_row([self.open_run, self.show_file], [self.history_log_btn]))
 
     def _files_hint(self):
         self.files.clear()
-        hint = QListWidgetItem("Files show here as they arrive. Double-click one to open it.")
+        hint = QListWidgetItem("Files show here as they arrive.")
+        hint.setToolTip("Files show here as they arrive. Double-click one to open it.")
         hint.setFlags(Qt.NoItemFlags)
         self.files.addItem(hint)
 
@@ -403,16 +393,12 @@ class DownloadsPage(Page):
         v.addWidget(self.hist_count)
         self.hist_stop = label("", "caption", wrap=True)
         v.addWidget(self.hist_stop)
-        row = QHBoxLayout()
         self.mark_btn = button("Mark all as downloaded…", tip="Walk the whole page and remember every file "
                                "without downloading it")
         self.mark_btn.clicked.connect(self.mark_all)
         self.clear_btn = button("Clear…", "danger-ghost", tip="Forget what this download remembers")
         self.clear_btn.clicked.connect(self.clear_history)
-        row.addWidget(self.mark_btn)
-        row.addStretch(1)
-        row.addWidget(self.clear_btn)
-        v.addLayout(row)
+        v.addWidget(button_row([self.mark_btn], [self.clear_btn]))
 
     # ================================================================ the list
     def fill_list(self, select=None):
@@ -447,14 +433,16 @@ class DownloadsPage(Page):
         add(bm, BOTH, "Both, one after the other", "", "bookmark")
         sv = head(f"Saved  {len(self.data['saved'])}" if self.data["saved"] else "Saved")
         if not self.data["saved"]:
-            hint = QTreeWidgetItem(["Save a download to keep it here"])
+            hint = QTreeWidgetItem(["Nothing saved yet"])
+            hint.setToolTip(0, "Save a download to keep it here")
             hint.setFlags(Qt.NoItemFlags)
             sv.addChild(hint)
         for src in self.data["saved"]:
             add(sv, src["id"], gs.title(src), ago((src.get("last") or {}).get("when")), "save")
         rc = head(f"Recent  {len(self.data['recent'])}" if self.data["recent"] else "Recent")
         if not self.data["recent"]:
-            hint = QTreeWidgetItem(["Downloads you run without saving"])
+            hint = QTreeWidgetItem(["Nothing run yet"])
+            hint.setToolTip(0, "Downloads you run without saving show here")
             hint.setFlags(Qt.NoItemFlags)
             rc.addChild(hint)
         for src in self.data["recent"]:

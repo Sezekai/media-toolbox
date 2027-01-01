@@ -24,7 +24,7 @@ import theme
 import thumbs
 from media_utils import VIDEO_EXTENSIONS, open_path, show_in_explorer
 from pages_common import ToolPage, plural
-from widgets import (Banner, TintDelegate, fit, ElidedLabel, EmptyState, FlowLayout, Segmented, Ticking, add_folder, button, divider,
+from widgets import (Banner, TintDelegate, fit, fixed_width, ElidedLabel, EmptyState, FlowLayout, Segmented, Ticking, add_folder, button, divider,
                      field_label, label, line_edit, muted, remember, remembered, results_panel, set_tag, tag,
                      tool_row, toolbar, wrap_row)
 
@@ -136,8 +136,8 @@ class CopyCard(QFrame):
         self.v.setSpacing(max(2, int(4 * zoom)))
         self.grid.setHorizontalSpacing(max(6, int(10 * zoom)))
         self.grid.setVerticalSpacing(max(1, int(2 * zoom)))
-        body = max(9, round(theme.text_px("body") * zoom))
-        small = max(9, round(theme.text_px("caption") * zoom))
+        body = max(theme.small_px(), round(theme.text_px("body") * zoom))  # never smaller than the smallest text
+        small = max(theme.small_px(), round(theme.text_px("caption") * zoom))
         self.setStyleSheet(f"QLabel {{ font-size: {small}px; }} QLabel[role='heading'] {{ font-size: {body}px; }}")
 
     def mouseReleaseEvent(self, event):
@@ -255,7 +255,7 @@ class DuplicatesPage(ToolPage):
         self.percent.setValue(int(opts.get("percent", 95)))
         self.percent.setToolTip(EXPLAIN_EXACT)
         self.percent_label = label(f"{self.percent.value()}%", "value")
-        self.percent_label.setFixedWidth(36)
+        fixed_width(self.percent_label, 40)
         self.percent_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.percent.valueChanged.connect(lambda v: self.percent_label.setText(f"{v}%"))
         self.audio = QCheckBox("Partial clips by sound")
@@ -394,7 +394,7 @@ class DuplicatesPage(ToolPage):
         self.zoom_slider.setFixedWidth(90)
         self.zoom_slider.setToolTip("Card size (Ctrl + mouse wheel over the cards, or + and −)")
         self.zoom_label = label("", "muted")
-        self.zoom_label.setFixedWidth(40)
+        fixed_width(self.zoom_label, 48)
         self.zoom_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         compare, cv = results_panel()
         compare.setMinimumWidth(COMPARE_MIN_W)
@@ -447,7 +447,7 @@ class DuplicatesPage(ToolPage):
         h.setContentsMargins(22, 0, 0, 0)
         h.setSpacing(theme.GAP)
         h.addWidget(muted(text), 1)
-        spin.setFixedWidth(64)
+        fixed_width(spin, 64)
         h.addWidget(spin)
         return row
 

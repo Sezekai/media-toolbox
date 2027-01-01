@@ -30,7 +30,7 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import Page, button, label, line_edit, repolish, tag, tool_row, toolbar
+from widgets import FlexRow, Page, button, label, line_edit, repolish, tag, tool_row, toolbar
 
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -228,7 +228,7 @@ class Tile(QFrame):
         self.details = label("\n".join(ce.describe(info)), "caption")
         self.details.setWordWrap(True)
         hv.addWidget(self.details)
-        row = QHBoxLayout()
+        row = FlexRow(spacing=theme.GAP)
         row.setSpacing(6)
         self.keep = button("Keep", "secondary", icons.icon("check", theme.TEXT, 14),
                            tip=f"Keep or recycle this copy (Ctrl+{index + 1})")

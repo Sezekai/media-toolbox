@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
@@ -51,21 +51,26 @@ class TopBar(QFrame):
         self.brand.setToolTip(f"Media Toolbox {version.__version__}")
         h.addWidget(self.brand)
         h.addStretch(1)
+        # The job and its buttons sit in the middle of the window, placed by _place() (not by the layout)
+        self.cluster = QWidget(self)
+        c = QHBoxLayout(self.cluster)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(6)
         self.pill = JobPill(window.pill_clicked)
-        h.addWidget(self.pill)
+        c.addWidget(self.pill, 1)
         self.pause_btn = self._round("pause", "Pause the running job", self._toggle_pause)
         self.stop_btn = self._round("stop", "Stop this job and empty the queue. Finished work is kept.",
                                     lambda: window.queue.stop())
         for b in (self.pause_btn, self.stop_btn):
             b.hide()
-            h.addWidget(b)
+            c.addWidget(b)
         self.next_btn = button("", "ghost")
         self.next_btn.hide()
         self._next_fn = None
         self.next_btn.clicked.connect(lambda: self._next_fn and self._next_fn())
-        h.addWidget(self.next_btn)
+        c.addWidget(self.next_btn)
         self.chip = GpuChip()
-        h.addWidget(self.chip)
+        c.addWidget(self.chip)
         self.update_btn = button("", "primary", icons.icon("download", theme.ON_ACCENT, 16))
         self.update_btn.hide()
         self._update_fn = None
@@ -99,6 +104,29 @@ class TopBar(QFrame):
         self.timer.timeout.connect(self.refresh)
         self.timer.start()
         self.refresh_icons()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place()
+
+    def _place(self):
+        """The job in the middle of the window; when the sides leave less room, it moves over and shortens."""
+        if self.layout() is not None:
+            self.layout().activate()
+        left = self.brand.geometry().right() + 16
+        right_items = [w for w in [self.update_btn] + list(self.actions.values()) + self.buttons if w.isVisible()]
+        right = (min(w.geometry().left() for w in right_items) if right_items else self.width()) - 16
+        room = max(0, right - left)
+        mid = self.width() // 2
+        even = 2 * max(0, min(mid - left, right - mid))  # the widest it can be and stay in the middle
+        if self.cluster.minimumSizeHint().width() <= even:
+            want = min(self.cluster.sizeHint().width(), even)   # centred; the pill drops detail to fit
+        else:
+            want = min(self.cluster.sizeHint().width(), room)   # too tight: as near the middle as it fits
+        x = max(left, min((self.width() - want) // 2, right - want))
+        geo = QRect(int(x), (self.height() - 30) // 2, int(want), 30)
+        if self.cluster.geometry() != geo:
+            self.cluster.setGeometry(geo)
 
     def _round(self, icon_name, tip, fn):
         b = QPushButton()
@@ -226,6 +254,7 @@ class TopBar(QFrame):
         self.pause_btn.setIcon(icons.icon("play" if job.paused else "pause", theme.SEC, 17))
         self.stop_btn.show()
         self.next_btn.hide()
+        self._place()
 
     def _show_idle(self, last):
         self.chip.hide()
@@ -251,6 +280,7 @@ class TopBar(QFrame):
             self.next_btn.show()
         else:
             self.next_btn.hide()
+        self._place()
 
 
 class JobPill(QAbstractButton):
@@ -267,7 +297,7 @@ class JobPill(QAbstractButton):
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_Hover, True)
         self.clicked.connect(on_click)
-        self.setFixedHeight(28)
+        self.setFixedHeight(30)
         self.title, self.what, self.share, self.times, self.state = "Nothing running", "", None, [], "idle"
         self.colour, self.sliding, self.phase = theme.LINE2, False, 0
         self.anim = QTimer(self)
@@ -297,7 +327,7 @@ class JobPill(QAbstractButton):
     COMPACT = {"working out time left": "left …", "time left unknown": "left ?"}
 
     def _fonts(self):
-        lab, small = theme.label_font(11), theme.font("caption")
+        lab, small = theme.label_font(), theme.font("caption")
         return lab, small, QFontMetrics(lab), QFontMetrics(small)
 
     @staticmethod
@@ -325,11 +355,11 @@ class JobPill(QAbstractButton):
         return w + self.PAD
 
     def sizeHint(self):
-        return QSize(self._need(self.DOTS, self.times, True), 28)
+        return QSize(self._need(self.DOTS, self.times, True), 30)
 
     def minimumSizeHint(self):
         dots, times, _what = self._layouts()[-1]
-        return QSize(self._need(dots, times, False, title_w=min(90, self._w(self._fonts()[2], self.title))), 28)
+        return QSize(self._need(dots, times, False, title_w=min(90, self._w(self._fonts()[2], self.title))), 30)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -340,7 +370,7 @@ class JobPill(QAbstractButton):
             colour = QColor(theme.WARN)
         elif self.state == "paused":
             colour = QColor(theme.SEC)
-        r = self.rect().adjusted(0, 0, -1, -1)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)  # the outline stays whole at any display scale
         p.setPen(QColor(colour if hover else theme.LINE))
         p.setBrush(QColor(theme.PANEL))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
@@ -426,10 +456,10 @@ class CatPill(QAbstractButton):
         self.setFixedHeight(32)
 
     def sizeHint(self):
-        fm = QFontMetrics(theme.tabs_font(12))
+        fm = QFontMetrics(theme.tabs_font())
         w = 16 + (16 if self.icon_name else 9) + 9 + fm.horizontalAdvance(self.text_)
         if self.count is not None:
-            w += 8 + QFontMetrics(theme.label_font(11)).horizontalAdvance(str(self.count))
+            w += 8 + QFontMetrics(theme.label_font()).horizontalAdvance(str(self.count))
         return QSize(w + 16, 32)
 
     def paintEvent(self, event):
@@ -437,7 +467,7 @@ class CatPill(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         on, hover = self.isChecked(), self.underMouse()
         col = QColor(self.colour)
-        r = self.rect().adjusted(0, 0, -1, -1)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setPen(col if (on or hover) else QColor(theme.LINE))
         p.setBrush(col if on else QColor(theme.PANEL))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
@@ -452,14 +482,14 @@ class CatPill(QAbstractButton):
             p.drawEllipse(int(x), int(mid - 4.5), 9, 9)
             x += 9
         x += 9
-        f = theme.tabs_font(12)
+        f = theme.tabs_font()
         p.setFont(f)
         p.setPen(ink)
         tw = QFontMetrics(f).horizontalAdvance(self.text_)
         p.drawText(QRect(int(x), 0, tw + 2, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), self.text_)
         x += tw + 8
         if self.count is not None:
-            lf = theme.label_font(11)
+            lf = theme.label_font()
             p.setFont(lf)
             c = QColor(ink)
             c.setAlphaF(0.6)

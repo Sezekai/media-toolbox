@@ -3,10 +3,10 @@ states, toolbars, panels, tick-aware lists, the page layout, remembered sizes an
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPen
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPen
 from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLayout,
-                               QLineEdit, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem,
+                               QLineEdit, QPushButton, QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate, QTreeWidget, QTreeWidgetItem,
                                QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
 import icons
@@ -89,6 +89,162 @@ class ElidedLabel(QLabel):
 
 
 # ----- controls -----
+class ClampLabel(QLabel):
+    """Text that wraps to at most `lines` lines and ends with "…" when there's more (the full text is the tooltip)."""
+
+    def __init__(self, text="", lines=2, role="muted"):
+        super().__init__()
+        self.full, self.lines = text, lines
+        self.setProperty("role", role)
+        self.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setToolTip(text)
+        self._fit()
+
+    def setFullText(self, text):
+        self.full = text
+        self.setToolTip(text)
+        self._fit()
+
+    def set_lines(self, lines):
+        if lines != self.lines:
+            self.lines = lines
+            self._fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        fm, width = QFontMetrics(self.font()), max(40, self.width())
+        words, out, line = self.full.split(), [], ""
+        while words and len(out) < self.lines - 1:
+            trial = (line + " " + words[0]).strip()
+            if fm.horizontalAdvance(trial) <= width:
+                line = trial
+                words.pop(0)
+            else:
+                out.append(line or words.pop(0))
+                line = ""
+        rest = " ".join(([line] if line else []) + words)
+        out.append(fm.elidedText(rest, Qt.ElideRight, width))
+        text = "\n".join(x for x in out if x)
+        if text != self.text():
+            self.setText(text)
+
+    def sizeHint(self):
+        fm = QFontMetrics(self.font())
+        n = max(1, min(self.lines, self.text().count("\n") + 1))
+        return QSize(min(fm.horizontalAdvance(self.full), 600), fm.lineSpacing() * n + 2)
+
+    def minimumSizeHint(self):
+        return QSize(40, self.sizeHint().height())
+
+
+class PageHeader(QWidget):
+    """A screen's name (Doto) and what it does, with the screen's toolbar beside them (DESIGN.md, "Header").
+
+    With a toolbar: the name and description share a column on the left, the toolbar takes the rest of the width.
+    When the window is too narrow for both, the toolbar goes under them. Without a toolbar, the description sits
+    on the same line as the name."""
+
+    def __init__(self, title, subtitle):
+        super().__init__()
+        from PySide6.QtWidgets import QBoxLayout
+        self.toolbar = None
+        self.names = QWidget()
+        self.names_box = QBoxLayout(QBoxLayout.LeftToRight, self.names)
+        self.names_box.setContentsMargins(0, 0, 0, 0)
+        self.names_box.setSpacing(14)
+        self.title_label = label(title.lower(), "screen")
+        self.names_box.addWidget(self.title_label, 0, Qt.AlignBottom)
+        self.subtitle_label = ClampLabel(subtitle, 1)
+        self.subtitle_label.setVisible(bool(subtitle))
+        self.names_box.addWidget(self.subtitle_label, 1, Qt.AlignBottom)
+        self.box = QBoxLayout(QBoxLayout.TopToBottom, self)
+        self.box.setContentsMargins(0, 0, 0, 2)
+        self.box.setSpacing(theme.GAP)
+        self.box.addWidget(self.names)
+        self.right = QHBoxLayout()   # Page.header_right
+        self.right.setSpacing(theme.GAP)
+        self.names_box.addLayout(self.right)
+        self._side = None
+
+    def dock(self, toolbar):
+        """Put the screen's toolbar beside the name (its rows sit in the middle when it's taller than them)."""
+        self.toolbar = toolbar
+        rows = toolbar.layout()
+        rows.insertStretch(0, 1)
+        rows.addStretch(1)
+        self.box.addWidget(toolbar, 1)
+        toolbar.installEventFilter(self)  # hidden or shown again: arrange again
+        self._arrange()
+
+    def eventFilter(self, obj, event):
+        if obj is self.toolbar and event.type() in (QEvent.Show, QEvent.Hide):
+            QTimer.singleShot(0, self._arrange)
+        return False
+
+    def _title_width(self, px):
+        f = QFont(self.title_label.font())
+        f.setPixelSize(px)
+        return QFontMetrics(f).horizontalAdvance(self.title_label.text()) + 4
+
+    def names_width(self, toolbar_min=0):
+        """The name column: about a fifth of the width (240 to 330), wider for a long name when there's room."""
+        base = max(240, min(330, int(self.width() * 0.22)))
+        spare = self.width() - theme.GAP - toolbar_min
+        return max(base, min(self._title_width(theme.screen_px()), 400, spare))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange()
+
+    def _arrange(self):
+        from PySide6.QtWidgets import QBoxLayout
+        side = False
+        bar = self.toolbar
+        bar_min = bar.minimumSizeHint().width() if bar is not None else 0
+        width = self.width()
+        if bar is not None and bar.isVisibleTo(self) and width >= 240 + theme.GAP + bar_min:
+            # beside the name, or under it: whichever leaves the header shorter (the toolbar wraps as needed)
+            nw = self.names_width(bar_min)
+            fm = QFontMetrics(self.subtitle_label.font())
+            title_h = self.title_label.sizeHint().height()
+            bar_h = bar.heightForWidth(width - nw - theme.GAP)
+            # the description gets two lines, or three when the toolbar is that tall anyway (the rest is "…",
+            # with all of it in the tooltip)
+            self._lines = max(2, min(3, (bar_h - title_h - 3) // max(1, fm.lineSpacing())))
+            lines = min(self._lines, max(1, -(-fm.horizontalAdvance(self.subtitle_label.full) // max(1, nw))))
+            names_h = title_h + 3 + fm.lineSpacing() * lines * bool(self.subtitle_label.full)
+            side_h = max(names_h, bar_h)
+            stacked_h = title_h + theme.GAP + bar.heightForWidth(width)
+            side = side_h <= stacked_h + 10
+        px = theme.screen_px()
+        if side:
+            nw = self.names_width(bar_min)
+            self.names.setFixedWidth(nw)
+            # a name too long for the column gets a smaller size (never below two thirds) instead of being cut
+            while px > theme.screen_px() * 2 // 3 and self._title_width(px) > nw:
+                px -= 1
+        else:
+            self.names.setMinimumWidth(0)
+            self.names.setMaximumWidth(16777215)
+        style = "" if px == theme.screen_px() else f"font-size: {px}px;"
+        if self.title_label.styleSheet() != style:
+            self.title_label.setStyleSheet(style)
+        self.subtitle_label.set_lines(getattr(self, "_lines", 3) if side else 1)
+        if side == self._side:
+            return
+        self._side = side
+        self.box.setDirection(QBoxLayout.LeftToRight if side else QBoxLayout.TopToBottom)
+        self.box.setAlignment(self.names, Qt.AlignTop if side else Qt.Alignment())
+        self.names_box.setDirection(QBoxLayout.TopToBottom if side else QBoxLayout.LeftToRight)
+        self.names_box.setSpacing(3 if side else 14)
+        self.names_box.setAlignment(self.title_label, Qt.AlignLeft if side else Qt.AlignBottom)
+        self.names_box.setAlignment(self.subtitle_label, Qt.AlignLeft | Qt.AlignTop if side else Qt.AlignBottom)
+
+
 def button(text, kind="secondary", icon=None, tip=""):
     """kind: primary (one per toolbar), secondary, ghost, danger-ghost, danger (only in dialogs)."""
     b = QPushButton(text)
@@ -111,11 +267,42 @@ def set_kind(b, kind):
     theme.set_glow(b) if kind == "primary" else b.setGraphicsEffect(None)
 
 
+_scaled = []
+
+
+def scaled(n):
+    """A width set for the standard 13 px text, grown in step with a bigger text size (never shrunk)."""
+    return max(n, round(n * theme.FONT_SIZE / 13))
+
+
+def fixed_width(widget, width):
+    """setFixedWidth for anything with text in it: the width grows with the text size, now and whenever the
+    text size changes, so the text inside is never cut off."""
+    import weakref
+    widget.setProperty("base_width", width)
+    widget.setFixedWidth(scaled(width))
+    if not _scaled:
+        theme.on_change(_rescale)
+    _scaled.append(weakref.ref(widget))
+    return widget
+
+
+def _rescale():
+    for ref in list(_scaled):
+        w = ref()
+        try:
+            if w is None:
+                raise RuntimeError
+            w.setFixedWidth(scaled(int(w.property("base_width"))))
+        except RuntimeError:
+            _scaled.remove(ref)  # the widget is gone
+
+
 def line_edit(text="", placeholder="", width=None, mono=False):
     e = QLineEdit(text)
     e.setPlaceholderText(placeholder)
     if width:
-        e.setFixedWidth(width)
+        fixed_width(e, width)
     if mono:
         e.setObjectName("mono")
     return e
@@ -174,7 +361,7 @@ class Segmented(QFrame):
 
 def field_label(text):
     w = muted(text)
-    w.setFixedWidth(theme.LABEL_W)
+    fixed_width(w, theme.LABEL_W)
     return w
 
 
@@ -213,6 +400,7 @@ def add_folder(row, text, edit, title, on_change=None, stretch=1):
                 on_change()
 
     browse.clicked.connect(go)
+    browse.setProperty("glue", True)  # stays with its path box when a toolbar row wraps
     row.addWidget(browse)
     return browse
 
@@ -237,10 +425,235 @@ def toolbar():
 
 
 def tool_row():
-    row = QHBoxLayout()
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(theme.GAP)
-    return row
+    """A toolbar row: laid out like a QHBoxLayout while it fits, wrapping onto more lines when it doesn't."""
+    return FlexRow(spacing=theme.GAP)
+
+
+class FlexRow(QLayout):
+    """A row that works like a QHBoxLayout (stretch factors, addStretch, addSpacing, addLayout) while everything
+    fits on one line, and wraps onto further lines when it doesn't, so nothing is squeezed, cut off or needs
+    sideways scrolling (DESIGN.md, "Fitting").
+
+    Wrapping keeps a label with the control after it, and a Browse button with its path box (property "glue").
+    A divider that would start or end a line is left out."""
+
+    def __init__(self, parent=None, spacing=8, vspacing=None):
+        super().__init__(parent)
+        self._items = []  # [item, stretch]
+        self._spacing = spacing
+        self._vspacing = spacing - 2 if vspacing is None else vspacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    # ----- the QBoxLayout calls the pages use -----
+    def setSpacing(self, spacing):
+        self._spacing = spacing
+        self.invalidate()
+
+    def spacing(self):
+        return self._spacing
+
+    def addItem(self, item):
+        self._items.append([item, 0])
+        self.invalidate()
+
+    def addWidget(self, widget, stretch=0, alignment=Qt.Alignment()):
+        self.insertWidget(-1, widget, stretch, alignment)
+
+    def insertWidget(self, index, widget, stretch=0, alignment=Qt.Alignment()):
+        from PySide6.QtWidgets import QWidgetItem
+        self.addChildWidget(widget)
+        item = QWidgetItem(widget)
+        item.setAlignment(alignment)
+        self._insert(index, item, stretch)
+
+    def addLayout(self, layout, stretch=0):
+        self.addChildLayout(layout)
+        self._insert(-1, layout, stretch)
+
+    def addStretch(self, stretch=0):
+        from PySide6.QtWidgets import QSpacerItem
+        self._insert(-1, QSpacerItem(0, 0, QSizePolicy.Expanding, QSizePolicy.Minimum), max(1, stretch))
+
+    def insertStretch(self, index, stretch=0):
+        from PySide6.QtWidgets import QSpacerItem
+        self._insert(index, QSpacerItem(0, 0, QSizePolicy.Expanding, QSizePolicy.Minimum), max(1, stretch))
+
+    def addSpacing(self, size):
+        from PySide6.QtWidgets import QSpacerItem
+        self._insert(-1, QSpacerItem(size, 0, QSizePolicy.Fixed, QSizePolicy.Minimum), 0)
+
+    def _insert(self, index, item, stretch):
+        if index < 0 or index > len(self._items):
+            index = len(self._items)
+        self._items.insert(index, [item, stretch])
+        self.invalidate()
+
+    def setStretchFactor(self, widget, stretch):
+        for entry in self._items:
+            if entry[0].widget() is widget:
+                entry[1] = stretch
+                self.invalidate()
+                return True
+        return False
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index][0] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        if 0 <= index < len(self._items):
+            item = self._items.pop(index)[0]
+            self.invalidate()
+            return item
+        return None
+
+    def expandingDirections(self):
+        return Qt.Horizontal
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._do(QRect(0, 0, width, 0), False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._do(rect, True)
+
+    def _entries(self):
+        out = []
+        for item, stretch in self._items:
+            w = item.widget()
+            if w is not None and w.isHidden():
+                continue
+            if item.layout() is not None and item.isEmpty():
+                continue
+            out.append((item, stretch))
+        return out
+
+    @staticmethod
+    def _spacer(item):
+        return item.spacerItem() is not None
+
+    def sizeHint(self):
+        m = self.contentsMargins()
+        e = self._entries()
+        real = [i for i, _s in e if not self._spacer(i)]
+        w = sum(i.sizeHint().width() for i, _s in e) + self._spacing * max(0, len(real) - 1)
+        h = max([i.sizeHint().height() for i in real] or [0])
+        return QSize(w + m.left() + m.right(), h + m.top() + m.bottom())
+
+    def minimumSize(self):
+        m = self.contentsMargins()
+        e = [i for i, _s in self._entries() if not self._spacer(i)]
+        w = max([i.minimumSize().width() for i in e] or [0])
+        h = max([i.minimumSize().height() for i in e] or [0])
+        return QSize(w + m.left() + m.right(), h + m.top() + m.bottom())
+
+    def _base(self, item, stretch):
+        """The width an item takes before spare width is shared out: its own size; a stretching item starts at
+        its minimum (it grows from there)."""
+        if self._spacer(item):
+            return item.sizeHint().width() if stretch == 0 else 0
+        if stretch > 0:
+            return max(item.minimumSize().width(), min(item.sizeHint().width(), 140))
+        return max(item.sizeHint().width(), item.minimumSize().width())
+
+    def _lines(self, entries, avail):
+        from PySide6.QtWidgets import QLabel
+        lines, line, x = [], [], 0
+        for idx, (item, stretch) in enumerate(entries):
+            spacer = self._spacer(item)
+            if spacer and not line:
+                continue  # nothing starts a line with space
+            w = self._base(item, stretch)
+            gap = self._spacing if (line and not spacer and not self._spacer(line[-1][0])) else 0
+            if line and not spacer and x + gap + w > avail:
+                # keep a label with what follows it, and a glued item (Browse) with what's before it
+                carry = []
+                wid = item.widget()
+                if wid is not None and wid.property("glue") and len(line) > 1:
+                    carry.insert(0, line.pop())
+                while len(line) > 1 and line[-1][0].widget() is not None and \
+                        isinstance(line[-1][0].widget(), QLabel) and line[-1][1] == 0:
+                    carry.insert(0, line.pop())
+                while line and self._spacer(line[-1][0]):
+                    line.pop()
+                lines.append(line)
+                line = carry
+                x = sum(self._base(i, s) for i, s in line) + self._spacing * max(0, len(line) - 1)
+                gap = self._spacing if line else 0
+            line.append((item, stretch))
+            x += gap + w
+        while line and self._spacer(line[-1][0]):
+            line.pop()
+        if line:
+            lines.append(line)
+        return lines
+
+    def _do(self, rect, move):
+        m = self.contentsMargins()
+        r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        avail = max(1, r.width())
+        y = r.y()
+        lines = self._lines(self._entries(), avail)
+        for n, line in enumerate(lines):
+            # dividers at either end of a line are left out
+            shown = [(i, s) for k, (i, s) in enumerate(line)
+                     if not ((k == 0 or k == len(line) - 1) and i.widget() is not None
+                             and i.widget().objectName() == "divider" and len(line) > 1)]
+            hidden = [i for i, _s in line if all(i is not j for j, _t in shown)]
+            widths = [self._base(i, s) for i, s in shown]
+            gaps = sum(self._spacing for k in range(1, len(shown))
+                       if not self._spacer(shown[k][0]) and not self._spacer(shown[k - 1][0]))
+            spare = avail - sum(widths) - gaps
+            if spare > 0:
+                growing = [k for k, (i, s) in enumerate(shown) if s > 0]
+                while spare > 0 and growing:
+                    total = sum(shown[k][1] for k in growing)
+                    given, still = 0, []
+                    for k in growing:
+                        item = shown[k][0]
+                        cap = item.maximumSize().width() if not self._spacer(item) else 1 << 24
+                        add = spare * shown[k][1] // total
+                        new = min(cap, widths[k] + add)
+                        given += new - widths[k]
+                        widths[k] = new
+                        if new < cap:
+                            still.append(k)
+                    spare -= given
+                    if given == 0:
+                        break
+                    growing = still
+            elif spare < 0:
+                # one item wider than the line by itself: shrink towards the minimums
+                for k, (i, s) in enumerate(shown):
+                    if spare >= 0:
+                        break
+                    can = widths[k] - i.minimumSize().width()
+                    take = min(can, -spare)
+                    if take > 0:
+                        widths[k] -= take
+                        spare += take
+            heights = [i.heightForWidth(w) if i.hasHeightForWidth() else i.sizeHint().height()
+                       for (i, _s), w in zip(shown, widths)]
+            line_h = max([h for (i, _s), h in zip(shown, heights) if not self._spacer(i)] or [0])
+            if move:
+                x = r.x()
+                for k, ((item, _s), w, h) in enumerate(zip(shown, widths, heights)):
+                    if k and not self._spacer(item) and not self._spacer(shown[k - 1][0]):
+                        x += self._spacing
+                    h = min(h, line_h) if not self._spacer(item) else 0
+                    a = item.alignment()
+                    top = y if a & Qt.AlignTop else (y + line_h - h if a & Qt.AlignBottom else y + (line_h - h) // 2)
+                    item.setGeometry(QRect(x, top, w, h))
+                    x += w
+                for item in hidden:
+                    item.setGeometry(QRect(r.x(), y, 0, 0))
+            y += line_h + (self._vspacing if n < len(lines) - 1 else 0)
+        return y - r.y() + m.top() + m.bottom()
 
 
 def wrap_row():
@@ -248,6 +661,21 @@ def wrap_row():
     host = QWidget()
     flow = FlowLayout(host, spacing=theme.GAP, vspacing=theme.GAP - 2, align_center=True)
     return host, flow
+
+
+def button_row(left, right=(), spacing=None):
+    """A row of buttons under a list or panel: `left` at the left, `right` at the right end. When the panel is
+    too narrow for one line the buttons wrap onto the next line, so none is ever cut off."""
+    host = QWidget()
+    flow = FlowLayout(host, spacing=theme.GAP - 2 if spacing is None else spacing, vspacing=theme.GAP - 2,
+                      align_center=True)
+    for w in left:
+        flow.addWidget(w)
+    if right:
+        flow.push_right()
+        for w in right:
+            flow.addWidget(w)
+    return host
 
 
 def results_bar(summary, *widgets):
@@ -364,6 +792,131 @@ def make_tree(headers, widths, ticks=False):
     if ticks:
         Ticking(tree)
     return tree
+
+
+class CurrentStack(QStackedWidget):
+    """A QStackedWidget sized by the page it shows, not by its largest page, so a wide page that isn't showing
+    (a gallery, say) doesn't make the window's panels wider than they need to be."""
+
+    def __init__(self):
+        super().__init__()
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self):
+        w = self.currentWidget()
+        return w.minimumSizeHint().expandedTo(w.minimumSize()) if w is not None else super().minimumSizeHint()
+
+    def sizeHint(self):
+        w = self.currentWidget()
+        return w.sizeHint() if w is not None else super().sizeHint()
+
+
+class FitColumns(QObject):
+    """Keeps a table's columns inside its width, so it never scrolls sideways (DESIGN.md, "Fitting").
+
+    One column takes the spare width (the name, usually). When the table gets narrower than the other columns
+    need, they shrink in proportion, down to the width of their heading, and grow back to the widths they had
+    (or were dragged to) when there's room again. Narrower still, the right-most columns step out until there's
+    room for them. Text that doesn't fit ends with "…"."""
+    MIN, STRETCH_MIN = 44, 120
+
+    def __init__(self, view, stretch):
+        super().__init__(view)
+        self.view, self.stretch = view, stretch
+        self.header = view.header() if hasattr(view, "header") else view.horizontalHeader()
+        self.want = {}
+        self.hidden = set()   # columns hidden for now because the table is too narrow for them
+        self.busy = False
+        self.header.sectionResized.connect(self._resized)
+        view.viewport().installEventFilter(self)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        if self.header.sectionResizeMode(stretch) != QHeaderView.Stretch:
+            self.header.setStretchLastSection(False)
+            self.header.setSectionResizeMode(stretch, QHeaderView.Stretch)
+        QTimer.singleShot(0, self.fit)
+
+    def _resized(self, col, _old, new):
+        if not self.busy and col != self.stretch:
+            self.want[col] = new  # set by the program, restored from last time, or dragged
+
+    def eventFilter(self, obj, event):
+        if event.type() == event.Type.Resize:
+            self.fit()
+        return False
+
+    def fit(self):
+        try:
+            h = self.header
+            avail = self.view.viewport().width()
+        except RuntimeError:
+            return
+        # every column but the stretching one; a column that was hidden to make room counts too
+        cols = [c for c in range(h.count()) if c != self.stretch and h.sectionResizeMode(c) != QHeaderView.Stretch
+                and (not h.isSectionHidden(c) or c in self.hidden)]
+        if not cols or avail <= 0:
+            return
+        fm = QFontMetrics(theme.label_font())  # the headings' font (see theme: QHeaderView::section)
+        model = h.model()
+
+        def least(c):  # never narrower than its heading
+            text = str((model.headerData(c, Qt.Horizontal) if model is not None else "") or "")
+            if not text or h.isHidden():
+                return min(self.MIN, self.want.get(c, self.MIN))  # an icon column keeps its own width
+            return max(self.MIN, fm.horizontalAdvance(text) + 26)
+
+        for c in cols:
+            if c not in self.want:
+                self.want[c] = h.sectionSize(c) if not h.isSectionHidden(c) else h.defaultSectionSize()
+        room = avail - max(self.STRETCH_MIN, least(self.stretch))
+        # too narrow for every column even at its least: the right-most ones go (their values are still in the
+        # item's details) and come back when there's room
+        def share(show):
+            want = {c: max(least(c), self.want[c]) for c in show}
+            total = sum(want.values())
+            return want if total <= room else {c: min(w, max(least(c), int(w * max(0, room) / total)))
+                                               for c, w in want.items()}
+
+        show = sorted(cols, key=h.visualIndex)
+        sizes = share(show)
+        while show and sum(sizes.values()) > room:
+            show.pop()
+            sizes = share(show)
+        self.busy = True
+        h.setProperty("fitting", True)
+        try:
+            for c in cols:
+                hide = c not in sizes
+                if h.isSectionHidden(c) != hide:
+                    h.setSectionHidden(c, hide)
+                (self.hidden.add if hide else self.hidden.discard)(c)
+            for c, w in sizes.items():
+                if h.sectionSize(c) != w and h.sectionResizeMode(c) != QHeaderView.ResizeToContents:
+                    h.resizeSection(c, w)
+        finally:
+            h.setProperty("fitting", False)
+            self.busy = False
+
+
+def fit_views(root):
+    """Every list and table under root: no sideways scrolling; tables keep their columns inside their width."""
+    from PySide6.QtWidgets import QAbstractItemView, QListView, QTableView, QTreeView
+    for view in root.findChildren(QAbstractItemView):
+        if view.property("fitted"):
+            continue
+        view.setProperty("fitted", True)
+        if isinstance(view, (QTreeView, QTableView)):
+            h = view.header() if isinstance(view, QTreeView) else view.horizontalHeader()
+            if h.count() <= 1:
+                view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+                if isinstance(view, QTableView):
+                    h.setStretchLastSection(True)
+                continue
+            stretch = next((c for c in range(h.count()) if h.sectionResizeMode(c) == QHeaderView.Stretch), 0)
+            FitColumns(view, stretch)
+        elif isinstance(view, QListView) and view.viewMode() == QListView.ListMode:
+            view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            if view.textElideMode() == Qt.ElideNone:
+                view.setTextElideMode(Qt.ElideRight)
 
 
 def fit(source, size, dpr=1.0):
@@ -512,6 +1065,29 @@ class Ticking(QObject):
 
 
 # ----- the page -----
+class LeastVBox(QVBoxLayout):
+    """A QVBoxLayout for the inside of a scroll area. The height it asks for at a width is the least its
+    contents need (wrapped text and wrapping rows at their full height, lists and panels at their minimum), so
+    the area fills the space with it and only scrolls when there really isn't room. (A plain QVBoxLayout asks
+    for every list's preferred height, which makes the area scroll when it doesn't need to.)"""
+
+    def heightForWidth(self, width):
+        m = self.contentsMargins()
+        inner = width - m.left() - m.right()
+        total, shown = 0, 0
+        for i in range(self.count()):
+            item = self.itemAt(i)
+            if item.isEmpty():
+                continue  # hidden widgets and stretches
+            least = item.minimumSize().height()
+            total += max(least, item.heightForWidth(inner)) if item.hasHeightForWidth() else least
+            shown += 1
+        return total + self.spacing() * max(0, shown - 1) + m.top() + m.bottom()
+
+
+_BodyLayout = LeastVBox
+
+
 class Page(QWidget):
     """A screen: a one-line header (title, then what it does), then the page content.
     The content always fits the window; lists scroll inside themselves, the page never scrolls sideways.
@@ -528,23 +1104,11 @@ class Page(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(theme.GAP)
-        # The screen's name in Doto (lower case, like a readout), what it does underneath (DESIGN.md, "Type").
-        self.header = QWidget()
-        head = QHBoxLayout(self.header)
-        head.setContentsMargins(0, 0, 0, 4)
-        head.setSpacing(12)
-        names = QVBoxLayout()
-        names.setSpacing(2)
-        self.title_label = label(self.title.lower(), "screen")
-        names.addWidget(self.title_label)
-        self.subtitle_label = ElidedLabel(self.subtitle)
-        self.subtitle_label.setVisible(bool(self.subtitle))
-        names.addWidget(self.subtitle_label)
-        head.addLayout(names, 1)
-        self.header_right = QHBoxLayout()
-        self.header_right.setSpacing(theme.GAP)
-        head.addLayout(self.header_right)
-        head.setAlignment(self.header_right, Qt.AlignBottom)
+        # The screen's name in Doto (lower case, like a readout) and what it does; the toolbar docks beside them.
+        self.header = PageHeader(self.title, self.subtitle)
+        self.title_label = self.header.title_label
+        self.subtitle_label = self.header.subtitle_label
+        self.header_right = self.header.right
         outer.addWidget(self.header)
         self.banners = QVBoxLayout()
         self.banners.setSpacing(theme.GAP)
@@ -552,11 +1116,25 @@ class Page(QWidget):
 
         self.content = QWidget()
         self.content.setObjectName("page")
-        self.body = QVBoxLayout(self.content)
+        self.body = _BodyLayout(self.content)
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(theme.GAP)
-        outer.addWidget(self.content, 1)
+        # The content fills the window. Only when the window is too short for what it needs (a small window
+        # with big text) does it scroll up and down, instead of squeezing panels over each other.
+        from PySide6.QtWidgets import QScrollArea
+        self.scroller = QScrollArea()
+        self.scroller.setObjectName("pagescroll")
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setFrameShape(QFrame.NoFrame)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroller.setWidget(self.content)
+        outer.addWidget(self.scroller, 1)
         self.build()
+        first = self.body.itemAt(0).widget() if self.body.count() else None
+        if first is not None and first.objectName() == "toolbar":
+            self.body.removeWidget(first)
+            self.header.dock(first)
+        fit_views(self)
         # Dragging folders or files in from File Explorer works like choosing them (see dropped()).
         self.setAcceptDrops(True)
         self._drop_hint = QLabel(self)
@@ -650,10 +1228,16 @@ class FlowLayout(QLayout):
         self._spacing = spacing
         self._vspacing = spacing if vspacing is None else vspacing
         self._center = align_center
+        self._split = None   # items from here on sit at the right end while everything fits on one line
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item):
         self._items.append(item)
+
+    def push_right(self):
+        """The widgets added after this go to the right end of the row (like a stretch) when the row fits on one
+        line; when it has to wrap, they simply follow on."""
+        self._split = len(self._items)
 
     def count(self):
         return len(self._items)
@@ -687,23 +1271,48 @@ class FlowLayout(QLayout):
         return size
 
     def _arrange(self, rect, move):
+        shown = [i for i in self._items if not (i.widget() is not None and i.widget().isHidden())]
+        if self._split is not None and shown:
+            hints = [i.sizeHint() for i in shown]
+            total = sum(h.width() for h in hints) + self._spacing * (len(shown) - 1)
+            if total <= rect.width():   # one line: the left group at the left, the rest at the right end
+                line_h = max(h.height() for h in hints)
+                if move:
+                    right_items = [i for i in self._items[self._split:] if i in shown]
+                    x = rect.x()
+                    rx = rect.right() + 1 - (sum(i.sizeHint().width() for i in right_items)
+                                             + self._spacing * max(0, len(right_items) - 1))
+                    for item, hint in zip(shown, hints):
+                        if right_items and item is right_items[0]:
+                            x = max(x, rx)
+                        item.setGeometry(QRect(QPoint(x, rect.y() + (line_h - hint.height()) // 2), hint))
+                        x += hint.width() + self._spacing
+                return line_h
+        right_group = self._items[self._split:] if self._split is not None else []
+
+        def finish(line, line_h):
+            if self._center:
+                self._center_line(line, line_h)
+            if line and right_group and all(any(i is r for r in right_group) for i in line):
+                shift = rect.right() + 1 - line[-1].geometry().right() - 1  # a line of right-end items stays right
+                for i in line:
+                    i.setGeometry(i.geometry().translated(shift, 0))
+
         x, y, line_h = rect.x(), rect.y(), 0
         line = []
-        for item in self._items:
-            if item.widget() is not None and item.widget().isHidden():
-                continue
+        for item in shown:
             hint = item.sizeHint()
             if x > rect.x() and x + hint.width() > rect.right() + 1:
-                if move and self._center:
-                    self._center_line(line, line_h)
+                if move:
+                    finish(line, line_h)
                 x, y, line_h, line = rect.x(), y + line_h + self._vspacing, 0, []
             if move:
                 item.setGeometry(QRect(QPoint(x, y), hint))
                 line.append(item)
             x += hint.width() + self._spacing
             line_h = max(line_h, hint.height())
-        if move and self._center:
-            self._center_line(line, line_h)
+        if move:
+            finish(line, line_h)
         return y + line_h - rect.y()
 
     @staticmethod
@@ -732,7 +1341,8 @@ def remember(key, widget, header=False):
     if saved:
         target.restoreState(QByteArray.fromBase64(saved.encode()))
     if header:
-        target.sectionResized.connect(lambda *_args: _schedule_save())
+        # not while FitColumns squeezes them to fit a narrow window: what's kept is what you dragged
+        target.sectionResized.connect(lambda *_args: target.property("fitting") or _schedule_save())
     else:
         target.splitterMoved.connect(lambda *_args: _schedule_save())
 

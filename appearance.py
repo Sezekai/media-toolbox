@@ -75,7 +75,7 @@ DENSITY = {
     "comfortable": {"name": "Comfortable", "control": 32, "row": 28},
     "roomy": {"name": "Roomy", "control": 36, "row": 32},
 }
-TEXT_SIZES = [12, 13, 14, 15]
+TEXT_SIZES = [12, 13, 14, 15, 16, 17, 18]
 SYSTEM_FONTS = ["Segoe UI", "Segoe UI Variable Text", "Satoshi", "Bahnschrift", "Aptos", "Calibri"]
 
 
@@ -168,7 +168,7 @@ def normalize(t):
         "states": st,
         "accent": {"stops": stops or list(d["accent"]["stops"]), "angle": _clamp(acc.get("angle"), 0, 360, 90),
                    "onAccent": on if on in ("dark", "light") else "auto"},
-        "font": {"family": family.strip()[:80], "size": _clamp(font.get("size"), 11, 16, 13)},
+        "font": {"family": family.strip()[:80], "size": _clamp(font.get("size"), 11, 18, 13)},
         "corners": {"control": _clamp(part("corners").get("control"), 0, 16, 6),
                     "panel": _clamp(part("corners").get("panel"), 0, 24, 10)},
         "density": {"control": _clamp(part("density").get("control"), 24, 44, 28),

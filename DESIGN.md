@@ -100,8 +100,10 @@ They are never used for anything else.
 
 ## Type
 
-- **Text:** Figtree. Weights 400 for text, 600 for buttons, labels and tool names. 13 px text, 12 px captions;
-  lists and tables use 12 px so compact rows stay easy to read. The text-size setting moves them together.
+- **Text:** Figtree. Weights 400 for text, 600 for buttons, labels and tool names. 13 px text, and the
+  smallest text anywhere (captions, notes, small labels, column headers) is one size under it but never under
+  13 px. The text size goes from 12 to 18 and moves everything together: fixed-width fields, columns and labels
+  grow with it, so nothing is cut off at any size.
 - **Headings: Doto,** the dot-matrix face, in lower case like a readout: a screen's name (38 px), Home's group
   headings (22 px, in the group's colour) and "media toolbox" in the top bar (19 px).
 - **Group names on the tabs:** Unbounded, 12 px.
@@ -118,7 +120,8 @@ They are never used for anything else.
 - **Control height (`--ch`):** every button, text box, drop-down and segmented control (28 px compact).
 - **Row height (`--rh`):** list rows are 23 px, so a full window shows as many files as possible.
 - **Gaps:** 8 px between controls and between panels, 10 px inside panels, 24 px around the page.
-- **Labels:** field labels in toolbars share one 88 px column, so fields line up from row to row.
+- **Labels:** field labels in toolbars share one 88 px column (wider with bigger text), so fields line up from
+  row to row.
 - **Corners:** `--rc` on controls, `--rp` on panels. Tick boxes are round when controls are pills. Text in a
   pill-shaped field starts clear of the curve.
 - **No shadows,** except on things that float: dialogs, pop-ups, toasts and a comparison seam's grip.
@@ -131,11 +134,10 @@ They are never used for anything else.
 │ (⌂ Home) (● Videos 6) (● Pictures 6) (● Folders 2) (● Downloads 1)                         │ groups, 48 px
 │ ◇ Silent videos   ◇ GIF maker   ◇ Video thumbnails   ◇ Make stills   …                     │ tools, 42 px
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ silent videos                                                                            │
-│ One line saying what this screen does                                                    │
-│ ┌ toolbar panel ────────────────────────────────────────────────────────────────────────┐ │
-│ │ Label  [ field ……………… ] [Browse] ☐ option                          [Stop] [Main]   │ │
-│ └──────────────────────────────────────────────────────────────────────────────────────┘ │
+│ silent videos          ┌ toolbar panel ─────────────────────────────────────────────────┐ │
+│ What this screen does, │ Label  [ field ……………… ] [Browse] ☐ option          [Main]      │ │
+│ in two or three lines  │ Label  [ field ] ☐ option                                      │ │
+│                        └────────────────────────────────────────────────────────────────┘ │
 │ ┌ work area: list, table or image, takes all the height ──────────────────────────────┐ │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -145,9 +147,13 @@ They are never used for anything else.
 - **No menu:** anything an app needs from one lives in the app itself: a tab, a button, or a shortcut listed in
   the keyboard shortcuts popup (K).
 - **Left:** "media toolbox" in Doto.
-- **The job pill** (see The running job) on the right, then Pause and Stop while a job runs, the job's next step
-  after it finishes, the GPU chip and the Update button when there's one.
-- **Actions:** round icon buttons for Look, Settings, Log and Keys.
+- **The job pill** (see The running job) in the middle of the bar, with Pause and Stop beside it while a job
+  runs, the job's next step after it finishes and the GPU chip. It stays centred on the window, dropping detail
+  to fit; only when the bar is too narrow for that does it move over. Its outline is drawn on the half pixel so
+  it stays whole at 125% and 150% display scaling.
+- **Update button** when there's one, at the right before the actions.
+- **Actions:** round icon buttons for Look, Settings, Log and Keys, centred on the same line as the window
+  buttons (which fill the bar's 40 px height).
 - **Window buttons:** minimise, maximise and close, flush to the corner, following the theme. Every empty part
   of the bar drags the window and double-click maximises it. Windows keeps snapping, snap layouts, the shadow
   and resizing from every edge (Media Toolbox's `shell.py` answers `WM_NCCALCSIZE` and `WM_NCHITTEST` for this).
@@ -170,11 +176,23 @@ They are never used for anything else.
 
 ### The rest of the window
 
-- **Header:** the screen's name in Doto, lower case, with what the screen does underneath (cut short with "…").
-- **Toolbar panel:**
+- **Header:** the screen's name in Doto, lower case, with what the screen does underneath in two lines (three
+  when the toolbar is that tall anyway), cut short with "…" and whole in the tooltip. The column is about a
+  fifth of the width (240 to 330 px), wider for a long name when there's room; a name that still doesn't fit is
+  set smaller (down to two thirds), never cut.
+- **Toolbar panel:** sits beside the header, not under it, so the work area gets the height. When the window is
+  too narrow for both side by side (or stacking makes the header shorter), the toolbar goes under the name and
+  the description moves up beside the name on one line. Screens without a toolbar do the same.
   - Row one is the main input and the main action.
   - Row two holds the settings for that action.
-  - Rows wrap on narrow windows; they never scroll sideways.
+  - Rows wrap on narrow windows and never scroll sideways: a label stays with the control after it, Browse
+    stays with its path box, and a divider never starts or ends a line.
+- **Settings as cards** (Settings, the Downloads options): a card per setting with its name and a short note in
+  a column on the left (about 42% of the card, 160 to 340 px) and its controls right beside that column, so each
+  control sits next to what it's for and the spare width is at the end of the card. The column is the same on
+  every card, so controls line up. A text box grows up to 520 px; buttons, switches and tick boxes keep their
+  size and wrap. When the card is too narrow for the name on one line beside the controls, the controls go
+  under the text. Long names wrap; nothing is cut off.
 - **Work area:** fills the remaining height. A summary line with the filters, views and list buttons sits on top.
 - **Side panels:** when a screen needs a list and a detail view, the list is a panel on the left (default 292 px).
 - **Folder tree** (default 230 px): when an app works on several folders, they're listed in a tree on the left of the work area:
@@ -183,8 +201,20 @@ They are never used for anything else.
   - × on a folder takes it off the list.
 - **Resizable and remembered:** side panels, the folder tree and table columns can be dragged wider or narrower, and come back at that size next time. Each has a sensible minimum, so nothing collapses to nothing.
 - **Log drawer (220 px):** slides up over the bottom of the screen, with Copy, Clear and Close.
-- **No sideways scrolling, anywhere.** Tables use fixed column widths; the first text column takes the spare width and cuts long text with "…".
-- **Minimum window:** 1100 × 680. Every screen is checked at 1100, 1440 and 1920 wide.
+- **Fitting: no sideways scrolling and nothing cut off, anywhere.**
+  - Tables: the first text column takes the spare width and cuts long text with "…". When the table gets
+    narrower than its columns, they shrink in proportion down to the width of their heading, then the
+    right-most columns step out until there's room again (their values are in the item's details). Lists cut
+    long names with "…" instead of scrolling.
+  - Rows of buttons under lists wrap onto another line (the right-hand group stays on the right), and panels
+    can't be dragged narrower than what's in them.
+  - A panel's contents scroll up and down only when the panel is shorter than what they need at the least
+    (lists shrink first). A screen scrolls up and down as a whole only when the window is too short for its
+    minimum (a small window with big text); otherwise it fills the window exactly.
+  - Look's settings are one column of cards that scrolls as a whole.
+- **Minimum window:** 1100 × 680. Every screen is checked at 1100, 1280, 1440 and 1920 wide, at 100% and 125%
+  display scaling, at text sizes 13 and 18, empty and with a list loaded, for anything cut off, squeezed,
+  hanging outside its panel or scrolling sideways.
 
 ### Home
 

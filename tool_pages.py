@@ -16,7 +16,7 @@ import theme
 import webp_convert
 from media_utils import VIDEO_EXTENSIONS, find_videos, open_path, show_in_explorer
 from pages_common import ToolPage, plural
-from widgets import (FolderChecklist, add_folder, button, divider, field_label, label, line_edit, muted,
+from widgets import (FolderChecklist, add_folder, fixed_width, button, divider, field_label, label, line_edit, muted,
                      results_panel, tool_row, toolbar)
 
 
@@ -25,7 +25,7 @@ def _spin(low, high, value, suffix="", width=70):
     s.setRange(low, high)
     s.setValue(value)
     s.setSuffix(suffix)
-    s.setFixedWidth(width)
+    fixed_width(s, width)
     return s
 
 

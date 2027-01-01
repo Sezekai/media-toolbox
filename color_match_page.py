@@ -28,7 +28,7 @@ import theme
 import thumbs
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import Page, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, button, label, tool_row, toolbar
 
 ROLE = Qt.UserRole
 METHODS = [("auto", "Automatic"), ("global", "One change for the whole picture"),
@@ -134,7 +134,7 @@ class MatchColoursPage(Page):
         self.list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.list.currentRowChanged.connect(self._picked)
         self.side.v.addWidget(self.list, 1)
-        row3 = QHBoxLayout()
+        row3 = FlexRow(spacing=theme.GAP)
         row3.setSpacing(6)
         self.make_target = button("Use as target", "ghost", tip="Make the selected picture the target")
         self.make_target.clicked.connect(self.use_as_target)

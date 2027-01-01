@@ -4,7 +4,7 @@ import shutil
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QColorDialog, QComboBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSlider,
@@ -27,17 +27,19 @@ import thumbs
 import version
 import widgets
 from media_utils import open_path
-from widgets import (ElidedLabel, FlowLayout, Page, Segmented, button, divider, label, line_edit, muted, repolish)
+from widgets import (ElidedLabel, FlexRow, FlowLayout, Page, Segmented, button, divider, label, line_edit, muted, repolish)
 
 
 class Box(QFrame):
     """A titled panel whose contents scroll up and down when it's made smaller than they are. Boxes sit in
     splitters, so each one can be made taller, shorter, wider or narrower, and the sizes are remembered."""
 
-    def __init__(self, title, note="", min_w=240, min_h=90):
+    def __init__(self, title, note="", min_w=240, min_h=90, scroll=True):
+        """scroll=False: a box as tall as its contents (for a column of boxes that scrolls as a whole)."""
         super().__init__()
         self.setObjectName("panel")
-        self.setMinimumSize(min_w, min_h)
+        self.min_w = min_w
+        self.min_h = min_h if scroll else 0  # both minimums also follow the contents (minimumSizeHint)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(theme.PAD + 2, theme.PAD, 4, theme.PAD - 2)
         outer.setSpacing(6)
@@ -51,23 +53,44 @@ class Box(QFrame):
             head.addStretch(1)
         self.head = head
         outer.addLayout(head)
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         host = QWidget()
-        self.v = QVBoxLayout(host)
+        self.v = widgets.LeastVBox(host)  # scrolls only when the box is shorter than its contents' minimum
         self.v.setContentsMargins(0, 2, theme.PAD - 2, 2)  # room for the scroll bar on the right
         self.v.setSpacing(theme.GAP)
-        area.setWidget(host)
-        outer.addWidget(area, 1)
+        self.host = host
+        if scroll:
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QFrame.NoFrame)
+            area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            area.setWidget(host)
+            outer.addWidget(area, 1)
+        else:
+            area = None
+            outer.addWidget(host)
         self.area = area
 
     def finish(self):
-        self.v.addStretch(1)
+        if self.area is not None:
+            self.v.addStretch(1)
+
+    def minimumSizeHint(self):
+        """Never narrower than its contents need, so a splitter can't squeeze anything out of sight (the
+        contents wrap and shorten first, then stop)."""
+        base = super().minimumSizeHint()
+        if self.area is None:
+            return QSize(max(self.min_w, base.width()), base.height())
+        host = self.area.widget()
+        m = self.layout().contentsMargins()
+        bar = max(self.area.verticalScrollBar().sizeHint().width(), self.area.verticalScrollBar().width(), 12)
+        need = host.minimumSizeHint().width() + m.left() + m.right() + bar + 2
+        head = self.head.minimumSize().width() + m.left() + m.right()
+        return QSize(max(self.min_w, need, head), max(base.height(), self.min_h))
 
     def wanted_height(self):
         """How tall the box must be to show everything without scrolling, at its current width."""
+        if self.area is None:
+            return self.sizeHint().height()
         host = self.area.widget()
         width = max(100, self.area.viewport().width())
         inner = host.heightForWidth(width) if host.hasHeightForWidth() else -1
@@ -138,53 +161,91 @@ def group(layout, title, note=""):
 
 
 class SettingRow(QFrame):
-    """One setting as its own card: the name and a short note, with its controls on the same card. When the
-    card is too narrow for both side by side, the controls go under the text instead of squeezing it."""
-    TEXT_MIN = 240
+    """One setting as its own card: its name and a short note in a column on the left, and its controls right
+    beside that column, so each control sits next to what it's for (the spare width is at the end of the card).
+    When the card is too narrow for both side by side, the controls go under the text instead of squeezing it."""
+    TEXT_MIN, TEXT_MAX, FIELD_MAX = 160, 340, 520
 
     def __init__(self, title, note, controls, tip=None, elide=False):
         super().__init__()
         self.setObjectName("setrow")
-        from PySide6.QtWidgets import QBoxLayout, QSizePolicy
-        # The two columns share the width equally; a narrow card stacks its controls instead of widening.
+        from PySide6.QtWidgets import QBoxLayout, QLineEdit, QSizePolicy
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.box = QBoxLayout(QBoxLayout.LeftToRight, self)
-        self.box.setContentsMargins(12, 7, 8, 7)
-        self.box.setSpacing(12)
-        text = QVBoxLayout()
+        self.box.setContentsMargins(12, 7, 10, 7)
+        self.box.setSpacing(16)
+        self.text = QWidget()
+        text = QVBoxLayout(self.text)
+        text.setContentsMargins(0, 0, 0, 0)
         text.setSpacing(1)
         self.title_row = QHBoxLayout()
         self.title_row.setSpacing(8)
-        t = label(title, "value")
+        t = label(title, "value", wrap=True)  # a long name wraps rather than being cut off
         t.setStyleSheet("font-weight: 600;")
         if tip:
             t.setToolTip(tip)
             self.setToolTip(tip)
-        self.title_row.addWidget(t)
-        self.title_row.addStretch(1)
+        self.title = t
+        self.title_row.addWidget(t, 1)
         text.addLayout(self.title_row)
         self.elide = elide  # an elided note (a path) can be short, so the controls stay beside it longer
         self.note = ElidedLabel(note, "caption", Qt.ElideMiddle) if elide else label(note, "caption", wrap=True)
         text.addWidget(self.note)
-        self.box.addLayout(text, 1)
+        # an empty note takes no room, and shows once something fills it in (a status, a path)
+        self.note.setVisible(bool(note))
+        set_text = self.note.setText
+        self.note.setText = lambda value, f=set_text, n=self.note: (f(value), n.setVisible(bool(value)))
+        self.box.addWidget(self.text, 0, Qt.AlignVCenter)
         self.controls = QWidget()
-        ch = QHBoxLayout(self.controls)
-        ch.setContentsMargins(0, 0, 0, 0)
-        ch.setSpacing(theme.GAP)
-        for c in controls:
-            ch.addWidget(c, 0, Qt.AlignVCenter)
-        self.box.addWidget(self.controls, 0, Qt.AlignVCenter)
+        # a text box or list gets room to grow (up to FIELD_MAX); buttons, switches and tick boxes keep their
+        # own size and wrap onto another line when the card is narrow
+        self.grows = any((isinstance(c, QLineEdit) or
+                          c.sizePolicy().horizontalPolicy() in (QSizePolicy.Expanding, QSizePolicy.MinimumExpanding))
+                         and c.maximumWidth() > c.minimumWidth() for c in controls)
+        if self.grows:
+            ch = QHBoxLayout(self.controls)
+            ch.setContentsMargins(0, 0, 0, 0)
+            ch.setSpacing(theme.GAP)
+            for c in controls:
+                ch.addWidget(c, 0, Qt.AlignVCenter)
+        else:
+            ch = widgets.FlowLayout(self.controls, spacing=theme.GAP, vspacing=theme.GAP - 2, align_center=True)
+            for c in controls:
+                ch.addWidget(c)
+            self.controls.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.box.addWidget(self.controls, 1, Qt.AlignVCenter)
+        if self.grows:
+            self.box.addStretch(0)  # takes what's left once the text box is at FIELD_MAX
+            self.controls.setMaximumWidth(max(self.FIELD_MAX, self.controls.sizeHint().width()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         from PySide6.QtWidgets import QBoxLayout
-        need = self.controls.sizeHint().width() + (150 if self.elide else self.TEXT_MIN) + 32
-        stacked = self.width() < need
+        # the text column: up to TEXT_MAX (about 42% of the card); it gives way to the controls down to TEXT_MIN,
+        # and only then do the controls go underneath
+        room = self.width() - self.controls.minimumSizeHint().width() - 38
+        tw = min(self.TEXT_MAX, int(self.width() * 0.42), room)
+        # stack once the column can't hold the name on one line (or TEXT_MIN, for long names that wrap anyway)
+        stacked = tw < min(max(self.TEXT_MIN, self.title.sizeHint().width()), 260)
+        changed = False
+        if stacked:
+            if self.text.maximumWidth() != 16777215:
+                self.text.setMinimumWidth(0)
+                self.text.setMaximumWidth(16777215)
+                changed = True
+        elif self.text.width() != tw or self.text.maximumWidth() != tw:
+            self.text.setFixedWidth(tw)
+            changed = True
         want = QBoxLayout.TopToBottom if stacked else QBoxLayout.LeftToRight
         if self.box.direction() != want:
             self.box.setDirection(want)
             self.box.setAlignment(self.controls, (Qt.AlignLeft if stacked else Qt.AlignVCenter))
-            self.box.setSpacing(6 if stacked else 12)
+            # stacked, the text takes the whole width (an aligned item would get its narrow size hint)
+            self.box.setAlignment(self.text, (Qt.Alignment() if stacked else Qt.AlignVCenter))
+            self.box.setSpacing(6 if stacked else 16)
+            changed = True
+        if changed:
+            self.updateGeometry()  # its height changes with the layout: let the panel make room
 
 
 def setting(layout, title, note, *controls, tip=None, elide=False):
@@ -429,18 +490,17 @@ class SettingsPage(Page):
             clear_b = button("Clear", tip="Delete these files. They're made again when needed.")
             clear_b.clicked.connect(lambda _c=False, p=place: self.clear_place(p))
             for b, w in ((open_b, 70), (move_b, 80), (clear_b, 70)):
-                b.setFixedWidth(w)  # the same buttons line up from row to row
+                widgets.fixed_width(b, w)  # the same buttons line up from row to row
             if not place.cache:
                 sp = clear_b.sizePolicy()
                 sp.setRetainSizeWhenHidden(True)
                 clear_b.setSizePolicy(sp)
                 clear_b.hide()
             missing = place.missing()
-            size = label("Working out\u2026", "caption")
-            size.setFixedWidth(118)
-            size.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            frame, note = setting(self.storage_host, place.title, "", size, open_b, move_b, clear_b, tip=place.note,
+            size = label("Working out\u2026", "caption", wrap=True)
+            frame, note = setting(self.storage_host, place.title, "", open_b, move_b, clear_b, tip=place.note,
                                   elide=True)
+            frame.title_row.insertWidget(1, size)  # how much is kept there, right after its name
             note.setText(str(place.path()) + ("  (drive not connected)" if missing else ""))
             note.setProperty("role", "danger" if missing else "mono")
             repolish(note)
@@ -684,7 +744,7 @@ class LookPage(Page):
         self._preview(preview_box.v)
         preview_box.finish()
 
-        bg_box = Box("Background", min_h=110)
+        bg_box = Box("Background", scroll=False)
         bg_v = bg_box.v
         self.bg_tiles = {}
         bg_host = QWidget()
@@ -720,7 +780,7 @@ class LookPage(Page):
         bg_v.addWidget(self.colour_grid_host)
 
         bg_box.finish()
-        ac_box = Box("Accent", min_h=110)
+        ac_box = Box("Accent", scroll=False)
         ac_v = ac_box.v
         self.acc_tiles = {}
         acc_host = QWidget()
@@ -731,7 +791,7 @@ class LookPage(Page):
             acc_flow.addWidget(s)
             self.acc_tiles[key] = s
         ac_v.addWidget(acc_host)
-        stops_row = QHBoxLayout()
+        stops_row = FlexRow(spacing=theme.GAP)
         stops_row.setSpacing(6)
         stops_row.addWidget(muted("Colours"))
         self.stop_buttons = []
@@ -753,11 +813,11 @@ class LookPage(Page):
         self.angle.valueChanged.connect(self._set_angle)
         stops_row.addWidget(self.angle)
         self.angle_label = label("", "caption")
-        self.angle_label.setFixedWidth(34)
+        widgets.fixed_width(self.angle_label, 40)
         stops_row.addWidget(self.angle_label)
         stops_row.addStretch(1)
         ac_v.addLayout(stops_row)
-        on_row = QHBoxLayout()
+        on_row = FlexRow(spacing=theme.GAP)
         on_row.addWidget(muted("Text on the accent"))
         self.on_accent = Segmented([("auto", "Auto"), ("dark", "Dark"), ("light", "Light")])
         self.on_accent.changed.connect(self._set_on_accent)
@@ -768,9 +828,9 @@ class LookPage(Page):
         ac_v.addLayout(on_row)
 
         ac_box.finish()
-        ft_box = Box("Font", min_h=90)
+        ft_box = Box("Font", scroll=False)
         ft_v = ft_box.v
-        font_row = QHBoxLayout()
+        font_row = FlexRow(spacing=theme.GAP)
         font_row.setSpacing(theme.GAP)
         self.font_box = QComboBox()
         self.font_box.setMinimumWidth(240)
@@ -789,7 +849,7 @@ class LookPage(Page):
         ft_v.addLayout(font_row)
 
         ft_box.finish()
-        sh_box = Box("Shape and spacing", min_h=110)
+        sh_box = Box("Shape and spacing", scroll=False)
         sh_v = sh_box.v
         self.corners = Segmented([(k, c["name"]) for k, c in appearance.CORNERS.items()])
         self.corners.changed.connect(lambda k: self._set_pair("corners", appearance.CORNERS[k]))
@@ -805,7 +865,7 @@ class LookPage(Page):
         self.buttons_style.changed.connect(lambda s: self._set("buttons", "style", s))
         self._shape_row(sh_v, "Main buttons", self.buttons_style, [])
         sh_box.finish()
-        ol_box = Box("Outline and highlight", min_h=90)
+        ol_box = Box("Outline and highlight", scroll=False)
         ol_v = ol_box.v
         ol_v.addWidget(label("The outline marks what's selected or has the keyboard's focus. The highlight is the "
                              "tint behind selected and ticked items.", "caption", wrap=True))
@@ -814,10 +874,10 @@ class LookPage(Page):
         self.outline_accent.clicked.connect(lambda: self._set("outline", "colour", ""))
         self.outline_width = Segmented([(n, f"{n}px") for n in (1, 2, 3, 4)])
         self.outline_width.changed.connect(lambda n: self._set("outline", "width", n))
-        row = QHBoxLayout()
+        row = FlexRow(spacing=theme.GAP)
         row.setSpacing(theme.GAP)
         t1 = muted("Outline")
-        t1.setFixedWidth(theme.LABEL_W)
+        widgets.fixed_width(t1, theme.LABEL_W)
         row.addWidget(t1)
         row.addWidget(self.outline_colour)
         row.addWidget(self.outline_accent)
@@ -830,10 +890,10 @@ class LookPage(Page):
                                              "Highlight colour")
         self.highlight_accent = button("Use the accent", "ghost")
         self.highlight_accent.clicked.connect(lambda: self._set("highlight", "colour", ""))
-        row = QHBoxLayout()
+        row = FlexRow(spacing=theme.GAP)
         row.setSpacing(theme.GAP)
         t2 = muted("Highlight")
-        t2.setFixedWidth(theme.LABEL_W)
+        widgets.fixed_width(t2, theme.LABEL_W)
         row.addWidget(t2)
         row.addWidget(self.highlight_colour)
         row.addWidget(self.highlight_accent)
@@ -841,9 +901,19 @@ class LookPage(Page):
         ol_v.addLayout(row)
         ol_box.finish()
         left = splitter("look_left", Qt.Vertical, [themes, preview_box], [380, 330], fit=True)
-        right = splitter("look_right", Qt.Vertical, [bg_box, ac_box, ft_box, sh_box, ol_box],
-                         [190, 250, 110, 220, 110],
-                         fit=True)
+        # the settings in one column that scrolls as a whole: each box as tall as what's in it
+        right = QScrollArea()
+        right.setWidgetResizable(True)
+        right.setFrameShape(QFrame.NoFrame)
+        right.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        column = QWidget()
+        cv = QVBoxLayout(column)
+        cv.setContentsMargins(0, 0, 4, 0)
+        cv.setSpacing(theme.GAP)
+        for box in (bg_box, ac_box, ft_box, sh_box, ol_box):
+            cv.addWidget(box)
+        cv.addStretch(1)
+        right.setWidget(column)
         self.body.addWidget(splitter("look_cols", Qt.Horizontal, [left, right], [280, 1000]), 1)
         self._load_fonts()
         self._show()
@@ -857,26 +927,26 @@ class LookPage(Page):
         return s
 
     def _shape_row(self, layout, title, seg, sliders):
-        row = QHBoxLayout()
+        row = FlexRow(spacing=theme.GAP)
         row.setSpacing(theme.GAP)
         t = muted(title)
-        t.setFixedWidth(theme.LABEL_W)
+        widgets.fixed_width(t, theme.LABEL_W)
         row.addWidget(t)
         row.addWidget(seg)
         row.addStretch(1)
         layout.addLayout(row)
         if not sliders:
             return
-        fine = QHBoxLayout()
+        fine = FlexRow(spacing=theme.GAP)
         fine.setSpacing(theme.GAP)
         fine.addSpacing(theme.LABEL_W + theme.GAP)
         for name, s in sliders:
             lab = label(name, "caption")
-            lab.setFixedWidth(64)
+            widgets.fixed_width(lab, 66)
             fine.addWidget(lab)
             fine.addWidget(s)
             val = label("", "caption")
-            val.setFixedWidth(34)
+            widgets.fixed_width(val, 40)
             s.valueChanged.connect(lambda x, v=val: v.setText(f"{x}px"))
             fine.addWidget(val)
             fine.addSpacing(10)

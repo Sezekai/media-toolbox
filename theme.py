@@ -104,8 +104,14 @@ def radius(n):
     return max(0, round(n))
 
 
+def small_px():
+    """The smallest text anywhere (captions, notes, small labels): one under the text size, but never under 13
+    unless the text itself is smaller (DESIGN.md, "Type")."""
+    return max(min(FONT_SIZE, 13), FONT_SIZE - 1)
+
+
 def text_px(role="body"):
-    return {"caption": FONT_SIZE - 1, "body": FONT_SIZE, "heading": FONT_SIZE,
+    return {"caption": small_px(), "body": FONT_SIZE, "heading": FONT_SIZE,
             "title": FONT_SIZE + 2}.get(role, FONT_SIZE)
 
 
@@ -120,6 +126,16 @@ def font(role="body", bold=False):
     return f
 
 
+def label_px():
+    """Small capital labels (the job pill, column headers, counts): the same size as captions."""
+    return small_px()
+
+
+def screen_px():
+    """A screen's name in Doto."""
+    return round(FONT_SIZE * 2.3)
+
+
 def head_font(size=38):
     """Doto, the dot-matrix face, for screen names, Home's group headings and big numbers."""
     f = QFont(HEAD)
@@ -128,17 +144,17 @@ def head_font(size=38):
     return f
 
 
-def tabs_font(size=12):
+def tabs_font(size=None):
     f = QFont(TABS)
-    f.setPixelSize(size)
+    f.setPixelSize(size or FONT_SIZE)
     f.setWeight(QFont.Weight.Normal)  # the SemiBold weight, registered as the only face
     return f
 
 
-def label_font(size=11):
+def label_font(size=None):
     """Geist Mono in small capitals with a little tracking: the job pill and small labels."""
     f = QFont(LABELS)
-    f.setPixelSize(size)
+    f.setPixelSize(size or label_px())
     f.setWeight(QFont.Weight.Normal)
     f.setCapitalization(QFont.AllUppercase)
     f.setLetterSpacing(QFont.AbsoluteSpacing, 1.0)
@@ -356,9 +372,9 @@ def stylesheet():
     QWidget#root[framed="true"] {{ border: 1px solid {LINE2}; }}
     QLabel {{ background: transparent; }}
     QLabel[role="title"] {{ font-size: {text_px('title')}px; font-weight: 700; }}
-    QLabel[role="screen"] {{ font-family: "{HEAD}"; font-size: 38px; font-weight: 400; color: {TEXT}; }}
-    QLabel[role="hhead"] {{ font-family: "{HEAD}"; font-size: 22px; font-weight: 400; }}
-    QLabel[role="label"] {{ font-family: "{LABELS}"; font-size: 11px; color: {SEC}; }}
+    QLabel[role="screen"] {{ font-family: "{HEAD}"; font-size: {screen_px()}px; font-weight: 400; color: {TEXT}; }}
+    QLabel[role="hhead"] {{ font-family: "{HEAD}"; font-size: {round(FONT_SIZE * 1.7)}px; font-weight: 400; }}
+    QLabel[role="label"] {{ font-family: "{LABELS}"; font-size: {label_px()}px; color: {SEC}; }}
     QLabel[role="heading"] {{ font-weight: 600; }}
     QLabel[role="muted"] {{ color: {SEC}; }}
     QLabel[role="caption"] {{ color: {FAINT}; font-size: {fc}px; }}
@@ -373,18 +389,16 @@ def stylesheet():
 
     QFrame#titlebar {{ background: {GROUND}; border-bottom: 1px solid {LINE}; }}
     QFrame#topbar {{ background: {RAIL}; border: none; }}
-    QLabel#brand {{ font-family: "{HEAD}"; font-size: 19px; color: {TEXT}; padding-top: 1px; }}
+    QLabel#brand {{ font-family: "{HEAD}"; font-size: {round(FONT_SIZE * 1.45)}px; color: {TEXT}; padding-top: 1px; }}
     QFrame#catbar {{ background: {RAIL}; border: none; border-bottom: 1px solid {mix(RAIL, LINE, 0.8)}; }}
     QFrame#toolrow {{ background: {RAIL}; border: none; border-bottom: 1px solid {mix(RAIL, LINE, 0.8)}; }}
     QPushButton#roundbtn {{ background: transparent; border: 1px solid transparent; border-radius: 15px; padding: 0px;
-        min-width: 30px; max-width: 30px; min-height: 28px; max-height: 28px; }}
+        min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; }}
     QPushButton#roundbtn:hover {{ background: {RAISED2}; }}
     QPushButton#roundbtn[active="true"] {{ background: {RAISED}; border: 1px solid {LINE2}; }}
     QFrame#hometile {{ background: {PANEL}; border: 1px solid {mix(PANEL, LINE, 0.9)}; border-radius: {rp}px; }}
-    QLabel#appname {{ font-size: 12px; font-weight: 600; color: {TEXT}; }}
-    QLabel#screenname {{ font-size: 12px; color: {FAINT}; }}
-    QPushButton#winbtn, QPushButton#winclose {{ background: {GROUND}; border: none; border-radius: 0px; padding: 0px;
-        min-height: 31px; max-height: 31px; min-width: 46px; max-width: 46px; }}
+    QPushButton#winbtn, QPushButton#winclose {{ background: {RAIL}; border: none; border-radius: 0px; padding: 0px;
+        min-height: 40px; max-height: 40px; min-width: 46px; max-width: 46px; }}
     QPushButton#winbtn:hover {{ background: {RAISED2}; }}
     QPushButton#winclose:hover {{ background: #c42b1c; }}
     QPushButton#pill {{ background: {RAISED}; border: 1px solid {LINE}; border-radius: 11px; padding: 0px 10px;
@@ -478,7 +492,7 @@ def stylesheet():
     QTreeView, QListView, QTableView {{ background: {FIELD}; color: {TEXT}; border: 1px solid {LINE};
         border-radius: {rc}px; selection-background-color: {TINT_SELECT}; selection-color: {TEXT};
         alternate-background-color: {FIELD}; gridline-color: {LINE}; }}
-    QTreeView, QListView, QTableView {{ font-size: {fc}px; }}
+    QTreeView, QListView, QTableView {{ font-size: {FONT_SIZE}px; }}
     QTreeView::item, QListView::item, QTableView::item {{ min-height: {rh}px; padding: 0px 4px; border: none; }}
     QTreeView::item:hover, QListView::item:hover, QTableView::item:hover {{ background: {TINT_HOVER}; }}
     QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {{
@@ -490,7 +504,7 @@ def stylesheet():
     QHeaderView {{ background: {PANEL}; border: none; }}
     QHeaderView::section {{ background: {PANEL}; color: {FAINT}; border: none; border-bottom: 1px solid {LINE};
         border-right: 1px solid {mix(PANEL, LINE, 0.6)}; padding: 0px 8px; min-height: {rh + 2}px;
-        font-family: "{LABELS}"; font-size: 10px; font-weight: 400; }}
+        font-family: "{LABELS}"; font-size: {label_px()}px; font-weight: 400; }}
     QHeaderView::section:last {{ border-right: none; }}
     QHeaderView::up-arrow {{ image: url("{_tri(ACCENT, True)}"); width: 10px; height: 10px; }}
     QHeaderView::down-arrow {{ image: url("{_tri(ACCENT, False)}"); width: 10px; height: 10px; }}

@@ -66,7 +66,7 @@ def test_default_theme_and_contrast():
     assert t["font"]["family"] == "Figtree" and t["background"]["ground"] == "#000000"
     assert appearance.on_accent_contrast(t) >= 4.5
     wild = appearance.normalize({"font": {"size": 99}, "corners": {"control": -5}})
-    assert 11 <= wild["font"]["size"] <= 16 and wild["corners"]["control"] >= 0
+    assert 11 <= wild["font"]["size"] <= max(appearance.TEXT_SIZES) and wild["corners"]["control"] >= 0
 
 
 def test_theme_file_round_trip(tmp_path):

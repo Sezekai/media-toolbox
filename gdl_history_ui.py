@@ -10,7 +10,7 @@ import dialogs
 import gdl_log
 import theme
 from media_utils import open_path
-from widgets import button, label, line_edit
+from widgets import FlexRow, button, label, line_edit
 
 ROLE = Qt.UserRole
 
@@ -29,7 +29,7 @@ def show(parent=None):
     host = dialogs.host()
     width = max(760, min(1280, host.width() - 80))
     overlay = dialogs._Overlay(host, width)
-    head = QHBoxLayout()
+    head = FlexRow(spacing=theme.GAP)
     head.addWidget(label("Download history log", "heading"))
     head.addStretch(1)
     search = line_edit("", "Search every run (a file name, a tweet number, an error…)")
@@ -48,14 +48,14 @@ def show(parent=None):
     text = QPlainTextEdit()
     text.setReadOnly(True)
     text.setObjectName("mono")
-    text.setLineWrapMode(QPlainTextEdit.NoWrap)
+    text.setLineWrapMode(QPlainTextEdit.WidgetWidth)  # long lines wrap: nothing to scroll sideways for
     split.addWidget(runs_list)
     split.addWidget(text)
     split.setSizes([320, width - 360])
     split.setFixedHeight(max(360, host.height() - 260))
     overlay.v.addWidget(split, 1)
 
-    row = QHBoxLayout()
+    row = FlexRow(spacing=theme.GAP)
     open_file = button("Open in Notepad", "ghost", tip="Open this run's month file in your text editor")
     open_folder = button("Open the folder", "ghost", tip="All the history log files, a file per month")
     row.addWidget(open_file)

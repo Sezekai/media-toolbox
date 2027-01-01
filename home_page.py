@@ -1,13 +1,13 @@
 """Home and the group pages (DESIGN.md, "Home"): every tool under its group's heading, in the group's colour.
 Click a tile (or Tab to it and press Enter) to open the tool."""
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 import icons
 import theme
 import tool_groups
-from widgets import Page, label
+from widgets import ClampLabel, Page, label
 
 TILE_H = 84
 
@@ -19,37 +19,6 @@ def _first_sentences(text, limit=150):
         return text
     cut = text.rfind(". ", 0, limit)
     return text[:cut + 1] if cut > 40 else text[:limit].rsplit(" ", 1)[0] + "…"
-
-
-class Clamp(QLabel):
-    """Text that wraps to at most two lines and ends with "…" when there's more (the full text is the tooltip)."""
-
-    def __init__(self, text, lines=2):
-        super().__init__()
-        self.full, self.lines = text, lines
-        self.setProperty("role", "muted")
-        self.setStyleSheet(f"font-size: {theme.text_px('caption')}px;")
-        self.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        self.setToolTip(text)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit()
-
-    def _fit(self):
-        fm, width = QFontMetrics(self.font()), max(40, self.width())
-        words, out, line = self.full.split(), [], ""
-        while words and len(out) < self.lines - 1:
-            trial = (line + " " + words[0]).strip()
-            if fm.horizontalAdvance(trial) <= width:
-                line = trial
-                words.pop(0)
-            else:
-                out.append(line or words.pop(0))
-                line = ""
-        rest = " ".join(([line] if line else []) + words)
-        out.append(fm.elidedText(rest, Qt.ElideRight, width))
-        self.setText("\n".join(x for x in out if x))
 
 
 class Chip(QLabel):
@@ -102,7 +71,9 @@ class ToolTile(QFrame):
         v = QVBoxLayout()
         v.setSpacing(2)
         v.addWidget(label(name, "heading"))
-        v.addWidget(Clamp(text), 1)
+        desc = ClampLabel(text, 2)
+        desc.setStyleSheet(f"font-size: {theme.text_px('caption')}px;")
+        v.addWidget(desc, 1)
         h.addLayout(v, 1)
         for child in self.findChildren(QLabel):
             child.setAttribute(Qt.WA_TransparentForMouseEvents)

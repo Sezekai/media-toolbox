@@ -24,7 +24,7 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import Page, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, button, label, tool_row, toolbar
 
 ROLE = Qt.UserRole
 KIND_LABELS = [("exact", "Exact copies"), ("resized", "Resized / re-saved"), ("cropped", "Cropped"),
@@ -150,7 +150,7 @@ class ImageDupesPage(Page):
         self.gtree.currentItemChanged.connect(self._group_picked)
         self.gtree.itemChanged.connect(self._item_ticked)
         self.groups_box.v.addWidget(self.gtree, 1)
-        picks = QHBoxLayout()
+        picks = FlexRow(spacing=theme.GAP - 2)
         picks.setSpacing(6)
         worse = button("Tick the worse ones", tip="In every group, tick all but the best (Ctrl+A)")
         worse.clicked.connect(lambda: self.auto_tick("worse"))
@@ -162,7 +162,7 @@ class ImageDupesPage(Page):
             picks.addWidget(w)
         picks.addStretch(1)
         self.groups_box.v.addLayout(picks)
-        acts = QHBoxLayout()
+        acts = FlexRow(spacing=theme.GAP - 2)
         acts.setSpacing(6)
         self.recycle_btn = button("Recycle ticked", "danger", icons.icon("trash", theme.ON_ACCENT, 16))
         self.recycle_btn.clicked.connect(self.recycle)

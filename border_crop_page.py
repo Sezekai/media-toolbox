@@ -24,7 +24,7 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import Page, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, button, label, tool_row, toolbar
 
 ROLE = Qt.UserRole
 TILE = 190
@@ -319,7 +319,7 @@ class CropBordersPage(Page):
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
         rv.setSpacing(8)
-        tools = QHBoxLayout()
+        tools = FlexRow(spacing=theme.GAP)
         tools.setSpacing(6)
         self.name = label("", "value")
         tools.addWidget(self.name, 1)
