@@ -118,6 +118,7 @@ class StillsPage(ToolPage):
         if ticked:
             self.set_main(self.go_btn, f"Make stills of {plural(ticked, 'ticked video')}", plural(ticked, "video"))
         else:
+            self.go_btn.setEnabled(bool(total))
             self.set_main(self.go_btn, f"Make stills of all {plural(total, 'video')}" if total else "Make stills",
                           plural(total, "video"))
 

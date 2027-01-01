@@ -27,7 +27,7 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import FlexRow, Page, Segmented, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, lead, paint_intro, Segmented, button, label, tool_row, toolbar
 
 ROLE = Qt.UserRole
 SAVE_MODES = [("next", "next to the original, as “… (erased)”"), ("folder", "in a folder…"),
@@ -72,6 +72,7 @@ class Canvas(QWidget):
         self.box_only = False
         self.marks = []            # [(x0, y0, x1, y1, text, found)]: where the watermark is
         self.empty_text = ""
+        self.intro = None
         self._drag = None
         self._pts = []
         self._before = None
@@ -147,10 +148,17 @@ class Canvas(QWidget):
             return
         self._zoom_at(e.position(), 1.15 if e.angleDelta().y() > 0 else 1 / 1.15)
 
+    def set_intro(self, icon_name, title, about, colour):
+        self.intro = (icon_name, title, about, colour)
+        self.update()
+
     # ----- drawing -----
     def paintEvent(self, _e):
         p = QPainter(self)
         if self.qimg is None:
+            if self.intro and self.empty_text.startswith("Add "):  # nothing added yet: the first visit
+                paint_intro(p, self.rect(), self.intro, self.empty_text)
+                return
             p.setPen(QColor(theme.MUTED))
             p.drawText(self.rect().adjusted(40, 0, -40, 0), Qt.AlignCenter | Qt.TextWordWrap, self.empty_text)
             return
@@ -347,7 +355,7 @@ class EraserPage(Page):
         self.seg.changed.connect(self.set_mode)
         row.addWidget(self.seg)
         row.addSpacing(10)
-        add = button("Add pictures…", "primary", icons.icon("image", theme.ON_ACCENT, 16))
+        self.add_btn = add = button("Add pictures…", "primary", icons.icon("image", theme.ON_ACCENT, 16))
         add.clicked.connect(self.choose_files)
         row.addWidget(add)
         addf = button("Add a folder…", icon=icons.icon("folder", theme.TEXT, 16))
@@ -595,11 +603,19 @@ class EraserPage(Page):
             self.find_btn.setEnabled(self.current is not None and not self.busy)
             self.save_btn.setEnabled(bool(edited) and not self.busy)
             self.save_btn.setText(f"Save {len(edited)}" if len(edited) > 1 else "Save")
+            # the one white button is the next step: add pictures, erase what's selected, then save
+            n = len(self.paths())
+            lead(self.add_btn, not n, "image")
+            lead(self.erase_btn, bool(n) and (has_sel or not edited), "eraser")
+            lead(self.save_btn, bool(edited) and not has_sel, "save")
         else:
             n = len(self.paths())
             self.work_btn.setEnabled(self.wm_box is not None and n >= 3 and not self.busy)
             self.save_btn.setEnabled(self.wm is not None and not self.busy)
             self.save_btn.setText(f"Save all {n}" if self.wm is not None else "Save all")
+            lead(self.add_btn, n < 3, "image")
+            lead(self.work_btn, n >= 3 and self.wm is None, "eraser")
+            lead(self.save_btn, self.wm is not None, "save")
             if n < 3:
                 self.wm_note.setText("Add at least 3 pictures with the same watermark (10 or more works best).")
             elif self.wm_box is None:

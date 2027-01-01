@@ -30,7 +30,7 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import FlexRow, Page, button, label, line_edit, repolish, tag, tool_row, toolbar
+from widgets import EmptyState, FlexRow, Page, lead, button, label, line_edit, repolish, tag, tool_row, toolbar
 
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -425,9 +425,8 @@ class ComparePage(Page):
         mv = QVBoxLayout(mid)
         mv.setContentsMargins(0, 0, 0, 0)
         mv.setSpacing(theme.GAP - 2)
-        self.empty = label("Choose a folder and press Find comparisons. Each folder with two or more videos "
-                           "becomes one comparison.", "empty", wrap=True)
-        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty = EmptyState("compare", "Choose a folder and press Find comparisons. Each folder with two or more "
+                                "videos becomes one comparison.")
         mv.addWidget(self.empty, 1)
         self.grid = TileGrid()
         self.grid.hide()
@@ -552,6 +551,8 @@ class ComparePage(Page):
             return
         self._folder_typed()
         self.groups = ce.find_comparisons(root)
+        lead(self.find_btn, not self.groups, "search")  # with comparisons found, Apply and next is the next step
+        self.find_btn.setText("Find again" if self.groups else "Find comparisons")
         self.list.blockSignals(True)
         self.list.clear()
         for g in self.groups:
@@ -660,7 +661,8 @@ class ComparePage(Page):
         self.decide.hide()
         self.controls.hide()
         self.data = None
-        self.empty.setText(text or "Choose a folder and press Find comparisons.")
+        self.empty.show_intro(not text and not self.groups)
+        self.empty.set_text(text or "Choose a folder and press Find comparisons.")
         self.empty.show()
 
     # ----- players -----
@@ -976,7 +978,8 @@ class ComparePage(Page):
         self.pause()
         self.release_files(forget=True)
         self.grid.set_tiles([])
-        self.empty.setText("Applying…")
+        self.empty.show_intro(False)
+        self.empty.set_text("Applying…")
         self.empty.show()
         self.grid.hide()
         self.decide.hide()

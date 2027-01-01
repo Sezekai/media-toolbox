@@ -1,7 +1,8 @@
 # Design guideline
 
 > **Copy for Media Toolbox.** The suite's design from Sezekai/app-standards, with this app's own changes:
-> - **Since 2.13 the look is "Dot matrix with group colours":** black with a dot grid, Doto headings, Figtree text, pill-shaped controls, two rows of tabs at the top instead of the rail, the running job in a pill in the top bar instead of the status bar, and a colour for each group of tools. The sections from "Default look" to "The running job" describe it.
+> - **Since 2.13 the look is "Dot matrix with group colours":** black with a dot grid, Doto headings, Figtree text, pill-shaped controls, tabs at the top instead of the rail, the running job in a pill in the top bar instead of the status bar, and a colour for each group of tools. The sections from "Default look" to "The running job" describe it.
+> - **Since 2.14:** one row of tabs (with More and keyboard access), tool screens without a title (the name shows on the first visit), one white button per screen, control edges you can see, and settings in sections that fold.
 > - The Duplicate videos screen keeps three columns and its copy cards; only colours and the Best copy tag follow this file.
 > - Saved themes: "Media Toolbox 2.12" (the look before 2.13) and "Media Toolbox classic" (version 1's look).
 
@@ -63,6 +64,12 @@ Derived values:
 - **Tints:** for selection and ticks, the group's colour (or the accent) is mixed into the surface, about 16%.
 - **Dot grid:** `text` mixed 11% into `ground` (16% on light grounds).
 - **Contrast:** text, secondary text and faint text stay at 4.5:1 or above on `panel`.
+- **Edges:** `edge` (fields, text areas) is `line2` moved towards `text` until it stands 3:1 against `panel`,
+  `field`, `raised` and `ground`; `edge-tick` (tick boxes, radio buttons) the same at 3.4:1; `edge-button`
+  (default buttons, segmented controls) at about 2.1:1; `edge-quiet` (ghost buttons) from `line` at 1.6:1. In
+  Dot matrix these come to about `#707070`, `#7a7a7a`, `#5a5a5a` and `#3f3f3f`.
+- **Text on a group colour (`on-group`):** `#111111`, for the open group's pill and tags filled with a group
+  colour.
 
 ### The accent is only for
 
@@ -131,13 +138,12 @@ They are never used for anything else.
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
 │ media toolbox   ( ● SILENT VIDEOS 3/12  clip_022.mp4  ●●●●●○○○  38%  0:02 ELAPSED  0:39 LEFT ) ◼  ◐ ✱ ≡ ⌨  ─ ▢ ✕ │ top bar, 40 px
-│ (⌂ Home) (● Videos 6) (● Pictures 6) (● Folders 2) (● Downloads 1)                         │ groups, 48 px
-│ ◇ Silent videos   ◇ GIF maker   ◇ Video thumbnails   ◇ Make stills   …                     │ tools, 42 px
+│ (⌂) (● Videos) (● Pictures) (● Folders) (● Downloads) │ ◇ Silent videos  ◇ GIF maker  ◇ …  (More ▾) │ navigation, 44 px
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ silent videos          ┌ toolbar panel ─────────────────────────────────────────────────┐ │
-│ What this screen does, │ Label  [ field ……………… ] [Browse] ☐ option          [Main]      │ │
-│ in two or three lines  │ Label  [ field ] ☐ option                                      │ │
-│                        └────────────────────────────────────────────────────────────────┘ │
+│ ┌ toolbar panel, the whole width ──────────────────────────────────────────────────────┐ │
+│ │ Label  [ field ……………… ] [Browse] ☐ option                                  [Main]     │ │
+│ │ Label  [ field ] ☐ option                                                            │ │
+│ └──────────────────────────────────────────────────────────────────────────────────────┘ │
 │ ┌ work area: list, table or image, takes all the height ──────────────────────────────┐ │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -161,38 +167,54 @@ They are never used for anything else.
 - **Safe mode** keeps Windows' own title bar; the top bar stays, without the window buttons.
 - **Full screen** keeps the top bar (the job stays in sight) and hides the window buttons.
 
-### Tabs: groups, then the group's tools (replacing the rail)
+### Navigation: one row, 44 px
 
-- **First row:** Home, then Videos, Pictures, Folders and Downloads as pills: the group's dot, its name in
-  Unbounded and how many tools it has. The open group's pill is filled with its colour, with dark text. Home's
-  pill is white when Home is open.
-- **Second row:** the open group's tools, each with its icon in the group's colour; the open tool is in `text`
-  and underlined in the colour. On Home this row lists the tools used last; on Look and Settings, those two.
+- **Left:** Home (its icon alone, in a 30 px round button), then Videos, Pictures, Folders and Downloads as
+  30 px pills: the group's dot and its name in Unbounded (no counts). The open group's pill is filled with its
+  colour, with dark text (`on-group`).
+- **After a divider:** the open group's tools, each with its icon in the group's colour and its name; the open
+  tool is in `text`, semibold, underlined 2 px in the colour. On Home the row says RECENT and lists the tools
+  used last ("Tools you use show here" until there are some); on Look and Settings, those two.
+- **More ▾:** the tools that don't fit go in a menu at the end; the open tool always stays on the row.
 - **Clicking a group** opens its page: its tools as tiles, like Home.
-- A small dot in the group's colour marks a tool (and its group) that needs attention, for example when its
-  engine isn't installed.
-- **M hides both rows** for more room, and M brings them back. The choice is remembered. H hides them along
-  with the screen's toolbars and side panels.
+- A small dot in the group's colour marks a tool that needs attention (for example when its engine isn't
+  installed), on its tab, its group's pill, and More when it's inside.
+- **Keyboard:** Tab reaches every pill and tab, with a 2 px `text` ring; Left and Right move along the row;
+  Space or Enter opens. Anywhere, even while typing: Ctrl+0 Home, Ctrl+1 to Ctrl+4 the groups (as clicking
+  their pills), Ctrl+Tab and Ctrl+Shift+Tab the next and previous tool in the group.
+- **M hides the row** for more room, and M brings it back. The choice is remembered. H hides it along with the
+  screen's toolbars and side panels.
 
 ### The rest of the window
 
-- **Header:** the screen's name in Doto, lower case, with what the screen does underneath in two lines (three
-  when the toolbar is that tall anyway), cut short with "…" and whole in the tooltip. The column is about a
-  fifth of the width (240 to 330 px), wider for a long name when there's room; a name that still doesn't fit is
-  set smaller (down to two thirds), never cut.
-- **Toolbar panel:** sits beside the header, not under it, so the work area gets the height. When the window is
-  too narrow for both side by side (or stacking makes the header shorter), the toolbar goes under the name and
-  the description moves up beside the name on one line. Screens without a toolbar do the same.
+- **Header:** a tool's name is said once, by its tab. Tool screens have no title: the toolbar panel spans the
+  whole width and the work area gets the height. Home, the group pages, Look and Settings keep their name in
+  Doto, lower case, with what the screen does beside it on one line.
+- **First visit:** while a tool has nothing in it, its empty state introduces it: the tool's icon in the
+  group's colour (30 px), its name in Doto at three times the text size (smaller in a narrow panel, never cut),
+  what it does in `text+2` `secondary`, centred, up to 480 px wide, then the one sentence on what to do and the
+  button that does it, as the screen's white button. Once something is added, the empty state is back to its
+  faint icon and sentence.
+- **Toolbar panel:** the whole width, under the navigation.
   - Row one is the main input and the main action.
   - Row two holds the settings for that action.
+  - A setting for one step sits beside that step, not in the toolbar (Silent videos' "Move to" is beside Move,
+    over the results).
   - Rows wrap on narrow windows and never scroll sideways: a label stays with the control after it, Browse
     stays with its path box, and a divider never starts or ends a line.
-- **Settings as cards** (Settings, the Downloads options): a card per setting with its name and a short note in
-  a column on the left (about 42% of the card, 160 to 340 px) and its controls right beside that column, so each
-  control sits next to what it's for and the spare width is at the end of the card. The column is the same on
-  every card, so controls line up. A text box grows up to 520 px; buttons, switches and tick boxes keep their
-  size and wrap. When the card is too narrow for the name on one line beside the controls, the controls go
-  under the text. Long names wrap; nothing is cut off.
+- **Option sections** (Settings, the Downloads options): settings come in sections that fold. A section's
+  header is a 38 px row with a hairline over it: an arrow (down when open), its name in semibold and, while
+  it's folded, a line in `secondary` saying what's set in it ("From a browser · Firefox, its usual profile"),
+  starting in the column where the settings' controls start. Tab reaches a header; Space or Enter folds it.
+  Which are open is remembered. The Downloads options open with "What and where" only, and "Open all" (or "Fold
+  all") sits beside the panel's name.
+- **Setting rows:** inside a section, one row per setting with a hairline between rows (no card per setting):
+  its name and a short note in a column on the left (about 42% of the row, 160 to 340 px) and its controls
+  right beside that column, so each control sits next to what it's for and the spare width is at the end. The
+  column is the same on every row, so controls line up. A text box grows up to 520 px; buttons, switches and
+  tick boxes keep their size and wrap. When the row is too narrow for the name on one line beside the controls,
+  the controls go under the text, and the panel can't be made narrower than its widest control. Long names
+  wrap; nothing is cut off.
 - **Work area:** fills the remaining height. A summary line with the filters, views and list buttons sits on top.
 - **Side panels:** when a screen needs a list and a detail view, the list is a panel on the left (default 292 px).
 - **Folder tree** (default 230 px): when an app works on several folders, they're listed in a tree on the left of the work area:
@@ -248,13 +270,20 @@ What it must show is in STANDARDS.md ("Progress you can trust"). How it looks, a
 ### Buttons and controls
 
 - **Buttons:**
-  - **Primary:** gradient, `on-acc` text, weight 600. One per toolbar.
-  - **Default:** `raised` with a `line` border.
-  - **Ghost:** no fill, `sec` text.
+  - **Primary (the white button):** gradient, `on-acc` text, weight 600. **One per screen, and it's the next
+    step.** It moves as the work moves on: with no folder, the empty state's Add folder is white and the main
+    action is greyed out; with files found, the action on them is white (Move, Keep, Save all, Recycle ticked)
+    and the search before it becomes a default button ("Scan again", "Find again"). A screen where the next
+    step is a danger (Recycle ticked) shows it as the solid danger button instead.
+  - **Default:** `raised` with an `edge-button` border (about 2:1 against the panel).
+  - **Ghost (quiet):** no fill, a faint `edge-quiet` border, text between `text` and `sec`.
   - **Danger-ghost:** `danger` text with a soft danger border, for things like Reset.
-  - **Danger:** solid, used only inside a confirmation dialog.
+  - **Danger:** solid, inside a confirmation dialog, or as a screen's next step when that step removes files.
   - With the Glow button style turned on in Appearance (off by default), the primary and active buttons get a soft glow along their bottom edge in the accent. Nothing else changes.
 - **Drop-downs:** the native `<select>` (or the platform's own combo box) with a 14 px chevron.
+- **Edges you can see:** text boxes, drop-downs, spin boxes and text areas have an `edge` border and tick boxes
+  and radio buttons an `edge-tick` ring, worked out from the theme so they stand at least 3:1 against the panel,
+  field and ground (WCAG 1.4.11). Hover brightens an edge; keyboard focus draws a 2 px ring.
 - **Checkboxes, radio buttons and sliders:** native, coloured with the accent (`accent-color`).
 - **Segmented control:** a `field`-coloured track with 2 px padding. The chosen segment is `raised2`. Counts sit in `faint` after the label ("Not done 8").
 - **Pills:** 24 px, round, for filters in side panels and for the title bar's status.
@@ -281,14 +310,16 @@ A segmented control in the work area's summary line switches between them, with 
 ### Selecting, ticking and own settings
 
 - **Selecting and ticking:**
-  - A click selects an item (accent outline; its details and settings show).
+  - A click selects an item (a tint of the group's colour; its details and settings show). The outline is
+    drawn only while the list has the keyboard's focus, so you can see where the arrow keys are.
   - Ctrl+click or its tick box ticks it for the action. Shift with either ticks the range from the last ticked item.
   - An option ("When you click an item") switches to click-to-tick. Ctrl+A ticks everything shown.
   - Ticked rows get a faint accent tint; the row being worked on gets the selection tint.
 - **Settings per item** (when relevant): a selection bar above the list (accent-tinted, one line) edits the settings of the ticked items, or the selected one when nothing is ticked.
   - A setting that differs between them shows "Mixed".
-  - Items with their own settings show them in the accent in the Settings column.
-  - **Use defaults** clears them. The toolbar's settings are the defaults for everything else.
+  - **Defaults faint, own settings bright:** in the columns that show settings (GIF maker's Timeframe and GIF),
+    a value an item takes from the toolbar's defaults is `faint`; a value of its own is `text`.
+  - **Use the defaults** clears them. The toolbar's settings are the defaults for everything else.
 
 ### Cards, actions and messages
 
@@ -302,7 +333,8 @@ A segmented control in the work area's summary line switches between them, with 
 
   One button applies the fix when the app can do it (Repair …). A report can be copied or opened.
 - **Banners:** one line with an icon, a bold lead, a sentence and one button. Tinted from the accent (6% fill, 26% border), never brown or yellow. Use them for "needs setting up first" states.
-- **Empty states:** a 28 px faint icon, one sentence on what goes here, and the button that fills it.
+- **Empty states:** a 28 px faint icon, one sentence on what goes here, and the button that fills it. On a
+  tool's first visit the tool's introduction takes the icon's place (see "First visit").
 - **Dialogs:** in-app only (no Windows pop-ups). A title, a sentence, an optional input, and actions on the right. Enter confirms; Esc cancels. File and folder pickers stay native.
 - **Toasts:** bottom right, 4–7 s, with an icon in `ok` / `danger` / accent. Used for "done" and short errors. Long errors go to the log.
 - **Pop-ups** (view options, menus): `panel` with a `line2` border and a soft shadow; closed by clicking outside or Esc.

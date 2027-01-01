@@ -19,7 +19,7 @@ from media_utils import VIDEO_EXTENSIONS, find_videos, open_path, probe_video, s
 from pages_common import ToolPage, plural
 from tool_pages import SilentPage, file_actions
 from widgets import (ElidedLabel, fit, add_folder, button, divider, field_label, label, line_edit, muted, remember,
-                     repolish, results_panel, tool_row, toolbar)
+                     repolish, results_panel, scaled, tool_row, toolbar)
 
 MIN_CLIP = 0.1
 FPS_MIN, FPS_MAX = 1, 60.0
@@ -280,6 +280,7 @@ class GifPage(ToolPage):
         # the editor for the selected video
         self.editor, ev = results_panel()
         self.editor.setMinimumWidth(330)
+        self.editor.setMaximumWidth(scaled(520))  # the list keeps the room, so video names aren't cut
         head = QHBoxLayout()
         head.setSpacing(theme.GAP)
         head.addWidget(label("Clip", "heading"))
@@ -302,10 +303,10 @@ class GifPage(ToolPage):
         times.addWidget(self.start_edit)
         times.addWidget(muted("End"))
         times.addWidget(self.end_edit)
-        times.addWidget(whole_btn)
-        times.addStretch(1)
-        self.length_label = label("", "value")
+        self.length_label = label("", "caption")
         times.addWidget(self.length_label)
+        times.addStretch(1)
+        times.addWidget(whole_btn)
         ev.addLayout(times)
         own = tool_row()
         self.own_fps = _num_edit(56)
@@ -317,11 +318,12 @@ class GifPage(ToolPage):
         own.addWidget(self.own_fps)
         own.addWidget(muted("Width"))
         own.addWidget(self.own_width)
-        self.use_defaults = button("Use defaults", "ghost", tip="Forget this video's own FPS and width")
-        self.use_defaults.clicked.connect(self._clear_own)
-        own.addWidget(self.use_defaults)
         self.own_note = ElidedLabel("", "caption")
         own.addWidget(self.own_note, 1)
+        self.use_defaults = button("Use the defaults", "ghost", tip="Forget this video's own FPS and width: it "
+                                   "follows Every GIF's settings again")
+        self.use_defaults.clicked.connect(self._clear_own)
+        own.addWidget(self.use_defaults)
         ev.addLayout(own)
         name_row = tool_row()
         name_row.addWidget(muted("Name"))
@@ -342,9 +344,10 @@ class GifPage(ToolPage):
         split.setHandleWidth(theme.GAP)
         split.addWidget(list_frame)
         split.addWidget(self.editor)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        remember("gif_split", split)
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 0)
+        split.setSizes([900, scaled(450)])
+        remember("gif_split2", split)
         self.body.addWidget(split, 1)
         self.panels += [self.coll.tree_panel]
         self.coll.set_roots(self.roots)
@@ -689,7 +692,7 @@ class GifPage(ToolPage):
             self.set_main(self.go_btn, f"Convert {plural(ticked, 'ticked video')}", plural(ticked, "video"))
         else:
             self.set_main(self.go_btn, f"Convert all {plural(total, 'video')}" if total else "Convert",
-                          plural(total, "video"))
+                          plural(total, "video"), ready=total)
 
     def convert(self):
         items = [i for i in (self.coll.ticked() or self.coll.items()) if Path(i["path"]).exists()]

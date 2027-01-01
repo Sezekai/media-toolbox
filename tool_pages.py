@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QSpinBox
+from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QSpinBox, QWidget
 
 import collection as col
 import dialogs
@@ -16,7 +16,7 @@ import theme
 import webp_convert
 from media_utils import VIDEO_EXTENSIONS, find_videos, open_path, show_in_explorer
 from pages_common import ToolPage, plural
-from widgets import (FolderChecklist, add_folder, fixed_width, button, divider, field_label, label, line_edit, muted,
+from widgets import (FolderChecklist, add_folder, lead, scaled, fixed_width, button, divider, field_label, label, line_edit, muted,
                      results_panel, tool_row, toolbar)
 
 
@@ -64,9 +64,7 @@ class SilentPage(ToolPage):
         opts.addWidget(self.loud)
         opts.addWidget(muted("Quieter than"))
         opts.addWidget(self.threshold)
-        opts.addWidget(divider())
         self.dest = line_edit(saved.get("silent_dest", ""), "Choose where silent videos go")
-        add_folder(opts, "Move to", self.dest, "Move silent videos to", self._save)
         self.dest.editingFinished.connect(self._save)
         rows.addLayout(opts)
         self.body.addWidget(bar)
@@ -85,9 +83,18 @@ class SilentPage(ToolPage):
                    "Add folder…", self.pick_root))
         self.coll.tree.remove_root.connect(self.remove_root)
         self.coll.tree.file_icon = "silent"
+        # where they go sits beside Move, the step it's for (DESIGN.md, "Settings beside their action")
+        self.move_box = QWidget()
+        mb = QHBoxLayout(self.move_box)
+        mb.setContentsMargins(0, 0, 0, 0)
+        mb.setSpacing(theme.GAP - 2)
+        add_folder(mb, "Move to", self.dest, "Move silent videos to", self._save)
+        self.dest.setMinimumWidth(scaled(220))
+        self.dest.setMaximumWidth(scaled(360))
         self.move_btn = button("Move", "primary", icons.icon("move", theme.ON_ACCENT, 16))
         self.move_btn.clicked.connect(self.move)
-        self.coll.extra.addWidget(self.move_btn)
+        mb.addWidget(self.move_btn)
+        self.coll.extra.addWidget(self.move_box)
         self.coll.ticks_changed.connect(self.refresh_buttons)
         self.coll.selection_changed.connect(lambda _i: self.refresh_buttons())
         frame, v = results_panel()
@@ -113,10 +120,13 @@ class SilentPage(ToolPage):
 
     def refresh_buttons(self):
         n = len(self.roots)
-        self.set_main(self.scan_btn, f"Scan {plural(n, 'folder')}" if n else "Scan", f"a scan of {plural(n, 'folder')}")
+        found = bool(self.coll.items())
+        lead(self.scan_btn, not found, "search")  # once videos are found, moving them is the next step
+        self.set_main(self.scan_btn, ("Scan again" if found else f"Scan {plural(n, 'folder')}") if n else "Scan",
+                      f"a scan of {plural(n, 'folder')}", ready=n)
         t = len(self.coll.targets())
         self.move_btn.setText(f"Move {plural(t, 'video')}" if t else "Move")
-        self.move_btn.setVisible(bool(self.coll.items()))
+        self.move_box.setVisible(found)
 
     # ----- scanning -----
     def scan(self):
@@ -293,6 +303,7 @@ class WebpPage(ToolPage):
         if ticked:
             self.set_main(self.go_btn, f"Convert {plural(ticked, 'ticked picture')}", plural(ticked, "picture"))
         else:
+            self.go_btn.setEnabled(bool(total))
             self.set_main(self.go_btn, f"Convert all {plural(total, 'picture')}" if total else "Convert",
                           plural(total, "picture"))
 
@@ -394,7 +405,7 @@ class ZipPage(ToolPage):
 
     def refresh_buttons(self):
         n = self.list.ticked_count()
-        self.set_main(self.go_btn, f"Zip {plural(n, 'folder')}" if n else "Zip", f"zipping {plural(n, 'folder')}")
+        self.set_main(self.go_btn, f"Zip {plural(n, 'folder')}" if n else "Zip", f"zipping {plural(n, 'folder')}", ready=n)
 
     def tick_all(self):
         self.list.tick_all()
@@ -477,7 +488,7 @@ class CopyPage(ToolPage):
 
     def refresh_buttons(self):
         n = self.list.ticked_count() + (1 if Path(self.src.text().strip() or "\0").is_dir() else 0)
-        self.set_main(self.go_btn, f"Copy {plural(n, 'folder')}" if n else "Copy", f"copying {plural(n, 'folder')}")
+        self.set_main(self.go_btn, f"Copy {plural(n, 'folder')}" if n else "Copy", f"copying {plural(n, 'folder')}", ready=n)
 
     def tick_all(self):
         self.list.tick_all()

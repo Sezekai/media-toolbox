@@ -131,8 +131,11 @@ class ToolPage(Page):
         return [r for r in self.roots if Path(r).exists()]
 
     # ----- the main button -----
-    def set_main(self, b, text, queued_text):
-        """text: "Convert 12 videos"; queued_text: "12 videos" for "Add 12 videos to the queue"."""
+    def set_main(self, b, text, queued_text, ready=None):
+        """text: "Convert 12 videos"; queued_text: "12 videos" for "Add 12 videos to the queue". ready: False
+        greys the button out while there's nothing for it to do (the empty state's button is the next step)."""
+        if ready is not None:
+            b.setEnabled(bool(ready))
         busy = self.app.queue.busy()
         b.setText(f"Add {queued_text} to the queue" if busy else text)
         b.setToolTip("Another job is running. This one starts when it finishes." if busy else "")

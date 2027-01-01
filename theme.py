@@ -30,6 +30,9 @@ ACCENT = ACC1 = ACC2 = "#2fd6b4"   # ACCENT is the last stop, for icons and outl
 ON_ACCENT = "#0b0c0f"
 TINT_SELECT = TINT_TICK = TINT_PILL = TINT_HOVER = "#000000"
 OUTLINE, OUTLINE_W, HIGHLIGHT = "#000000", 2, "#000000"
+# edges that make controls visible (DESIGN.md, "Edges"), worked out from the look so they hold in every theme
+EDGE = EDGE_BUTTON = EDGE_QUIET = EDGE_TICK = "#000000"
+ON_GROUP = "#111111"   # dark ink on a group's colour (filled tabs, ticks, tags)
 FAMILY, MONO = "Inter", "JetBrains Mono"
 HEAD, TABS, LABELS = "Doto", "Unbounded", "Geist Mono"   # headings, group names, small capital labels
 FONT_SIZE = 13
@@ -47,6 +50,28 @@ ON_GREEN = ON_ACCENT
 SELECT = SELECT_SOFT = TRACK = RAISED_HOVER = "#000000"
 
 
+def luminance(colour):
+    c = QColor(colour)
+    out = []
+    for v in (c.redF(), c.greenF(), c.blueF()):
+        out.append(v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+
+
+def contrast(a, b):
+    la, lb = luminance(a), luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def reach(start, towards, target, against):
+    """start moved towards `towards` just far enough to stand out target:1 from every colour in `against`."""
+    for step in range(0, 101, 2):
+        c = mix(start, towards, step / 100)
+        if all(contrast(c, a) >= target for a in against):
+            return c
+    return towards
+
+
 def mix(a, b, t):
     """Colour a moved t of the way towards b."""
     ca, cb = QColor(a), QColor(b)
@@ -58,7 +83,7 @@ def use(theme):
     """Make a theme the current one (call apply(app) to restyle the window)."""
     global THEME, GROUND, RAIL, PANEL, RAISED, RAISED2, FIELD, LINE, LINE2, TEXT, SEC, FAINT, STAGE, OK, WARN, DANGER
     global STOPS, ANGLE, ACCENT, ACC1, ACC2, ON_ACCENT, TINT_SELECT, TINT_TICK, TINT_PILL, TINT_HOVER
-    global OUTLINE, OUTLINE_W, HIGHLIGHT
+    global OUTLINE, OUTLINE_W, HIGHLIGHT, EDGE, EDGE_BUTTON, EDGE_QUIET, EDGE_TICK
     global FONT_SIZE, CONTROL_H, ROW_H, R_CONTROL, R_PANEL, GLOW, LIGHT
     global MUTED, CARD_BORDER, BORDER, GREEN, ON_GREEN, SELECT, SELECT_SOFT, TRACK, RAISED_HOVER
     t = appearance.normalize(theme)
@@ -79,6 +104,13 @@ def use(theme):
     TINT_TICK = mix(FIELD, HIGHLIGHT, 0.17)
     TINT_PILL = mix(PANEL, HIGHLIGHT, 0.20)
     TINT_HOVER = mix(FIELD, TEXT, 0.04)
+    # Text boxes, drop-downs, spin boxes and tick boxes need an edge you can see (3:1, WCAG 1.4.11) against
+    # both the panel around them and their own fill; buttons carry a label, so theirs can be softer.
+    around = (PANEL, FIELD, RAISED, GROUND)
+    EDGE = reach(LINE2, TEXT, 3.0, around)
+    EDGE_TICK = reach(LINE2, TEXT, 3.4, around)
+    EDGE_BUTTON = reach(LINE2, TEXT, 2.1, (PANEL, RAISED, GROUND))
+    EDGE_QUIET = reach(LINE, TEXT, 1.6, (PANEL, GROUND))
     FONT_SIZE = t["font"]["size"]
     CONTROL_H, ROW_H = t["density"]["control"], t["density"]["row"]
     R_CONTROL, R_PANEL = t["corners"]["control"], t["corners"]["panel"]
@@ -309,8 +341,8 @@ def _group_rules():
     out = []
     for gid, _name, _head, c, _keys in tool_groups.GROUPS:
         w = f'QWidget[group="{gid}"]'
-        sel = mix(FIELD, c, 0.16)
-        check = _check("#111111")
+        sel = mix(FIELD, c, 0.22)
+        check = _check(ON_GROUP)
         out.append(f"""
     {w} QCheckBox::indicator:checked, {w} QTreeView::indicator:checked, {w} QListView::indicator:checked,
     {w} QTableView::indicator:checked {{ background: {c}; border: 1px solid {c}; image: url("{check}"); }}
@@ -322,7 +354,7 @@ def _group_rules():
     {w} QSlider::sub-page:horizontal {{ background: {c}; }}
     {w} QTabBar::tab:selected {{ border-bottom: 2px solid {c}; }}
     {w} QLabel[role="accent"] {{ color: {c}; }}
-    {w} QLabel[tag="acc"] {{ background: {c}; color: #111111; }}
+    {w} QLabel[tag="acc"] {{ background: {c}; color: {ON_GROUP}; }}
     {w} QPushButton[active="true"], {w} QPushButton[kind="ghost"][active="true"] {{ color: {c}; border: 1px solid {c}; }}
     {w} QFrame#ipane[best="true"], {w} QFrame#ctile[best="true"], {w} QFrame#copy[best="true"] {{ border-color: {c}; }}
     {w} QFrame#selbar {{ background: {mix(PANEL, c, 0.08)}; border: 1px solid {mix(PANEL, c, 0.3)}; }}
@@ -355,7 +387,8 @@ def stylesheet():
     QStackedWidget, QWidget#page, QWidget#pagehost, QWidget#contenthost {{ background: transparent; }}
     QLabel#drophint {{ background: {mix(GROUND, HIGHLIGHT, 0.14)}; border: 2px dashed {OUTLINE};
         border-radius: {rp}px; color: {TEXT}; font-size: {text_px("title") + 2}px; font-weight: 600; }}
-    QFrame#setrow {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rc + 2}px; }}
+    QFrame#setrow {{ background: transparent; border: none; border-top: 1px solid {mix(PANEL, LINE, 0.7)}; border-radius: 0; }}
+    QFrame#section {{ background: transparent; border: none; }}
     QFrame#ipane {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
     QFrame#ipane[best="true"] {{ border: {ow}px solid {ACCENT}; }}
     QFrame#ctile {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: {rp}px; }}
@@ -379,6 +412,8 @@ def stylesheet():
     QLabel[role="muted"] {{ color: {SEC}; }}
     QLabel[role="caption"] {{ color: {FAINT}; font-size: {fc}px; }}
     QLabel[role="empty"] {{ color: {FAINT}; }}
+    QLabel[role="intro"] {{ font-family: "{HEAD}"; font-size: {round(FONT_SIZE * 3)}px; font-weight: 400; color: {TEXT}; }}
+    QLabel[role="introtext"] {{ font-size: {FONT_SIZE + 2}px; color: {SEC}; }}
     QLabel[role="value"] {{ color: {TEXT}; }}
     QLabel[role="mono"] {{ font-family: "{MONO}"; font-size: {fc}px; color: {SEC}; }}
     QLabel[role="warn"] {{ color: {WARN}; }}
@@ -390,8 +425,7 @@ def stylesheet():
     QFrame#titlebar {{ background: {GROUND}; border-bottom: 1px solid {LINE}; }}
     QFrame#topbar {{ background: {RAIL}; border: none; }}
     QLabel#brand {{ font-family: "{HEAD}"; font-size: {round(FONT_SIZE * 1.45)}px; color: {TEXT}; padding-top: 1px; }}
-    QFrame#catbar {{ background: {RAIL}; border: none; border-bottom: 1px solid {mix(RAIL, LINE, 0.8)}; }}
-    QFrame#toolrow {{ background: {RAIL}; border: none; border-bottom: 1px solid {mix(RAIL, LINE, 0.8)}; }}
+    QFrame#navrow {{ background: {RAIL}; border: none; border-bottom: 1px solid {mix(RAIL, LINE, 0.8)}; }}
     QPushButton#roundbtn {{ background: transparent; border: 1px solid transparent; border-radius: 15px; padding: 0px;
         min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; }}
     QPushButton#roundbtn:hover {{ background: {RAISED2}; }}
@@ -430,36 +464,38 @@ def stylesheet():
     QFrame#toast {{ background: {RAISED}; border: 1px solid {LINE2}; border-radius: {rp}px; }}
     QFrame#popup {{ background: {PANEL}; border: 1px solid {LINE2}; border-radius: {rp}px; }}
 
-    QPushButton, QToolButton {{ background: {RAISED}; color: {TEXT}; border: 1px solid {LINE}; border-radius: {rc}px;
+    QPushButton, QToolButton {{ background: {RAISED}; color: {TEXT}; border: 1px solid {EDGE_BUTTON}; border-radius: {rc}px;
         padding: 0px 12px; min-height: {inner}px; max-height: {inner}px; font-weight: 600; }}
-    QPushButton:hover, QToolButton:hover {{ background: {RAISED2}; }}
+    QPushButton:hover, QToolButton:hover {{ background: {RAISED2}; border-color: {EDGE}; }}
     QPushButton:focus, QToolButton:focus {{ border: {ow}px solid {OUTLINE}; padding: 0px {13 - ow}px; }}
-    QPushButton:disabled, QToolButton:disabled {{ color: {FAINT}; background: {PANEL}; }}
+    QPushButton:disabled, QToolButton:disabled {{ color: {FAINT}; background: {PANEL}; border-color: {LINE2}; }}
     QPushButton:checked {{ background: {RAISED2}; }}
     QPushButton[kind="primary"] {{ background: {g}; color: {ON_ACCENT}; border: 1px solid {ACC2}; }}
     QPushButton[kind="primary"]:hover {{ background: {g_hover}; }}
     QPushButton[kind="primary"]:focus {{ border: {ow}px solid {OUTLINE if OUTLINE != ACC2 else TEXT}; }}
     QPushButton[kind="primary"]:disabled {{ background: {RAISED}; color: {FAINT}; border: 1px solid {LINE}; }}
-    QPushButton[kind="ghost"] {{ background: transparent; border: 1px solid transparent; color: {SEC}; }}
-    QPushButton[kind="ghost"]:hover {{ background: {RAISED}; color: {TEXT}; }}
+    QPushButton[kind="ghost"] {{ background: transparent; border: 1px solid {EDGE_QUIET}; color: {mix(TEXT, SEC, 0.35)}; }}
+    QPushButton[kind="ghost"]:hover {{ background: {RAISED}; color: {TEXT}; border-color: {EDGE_BUTTON}; }}
+    QPushButton[kind="ghost"]:disabled {{ background: transparent; color: {FAINT}; border-color: {LINE}; }}
     QPushButton[kind="ghost"]:focus {{ border: {ow}px solid {OUTLINE}; }}
     QPushButton[kind="danger-ghost"] {{ background: transparent; color: {DANGER}; border: 1px solid {mix(PANEL, DANGER, 0.45)}; }}
     QPushButton[kind="danger-ghost"]:hover {{ background: {mix(PANEL, DANGER, 0.12)}; }}
     QPushButton[kind="danger"] {{ background: {DANGER}; color: #ffffff; border: 1px solid {DANGER}; }}
     QPushButton[kind="danger"]:hover {{ background: {mix(DANGER, '#ffffff', 0.12)}; }}
     QPushButton[kind="danger"]:focus {{ border: {ow}px solid {TEXT}; }}
+    QPushButton[kind="danger"]:disabled {{ background: {RAISED}; color: {FAINT}; border: 1px solid {LINE}; }}
     QToolButton::menu-indicator {{ image: url("{_chevron(SEC)}"); subcontrol-position: right center; right: 8px;
         width: 12px; height: 12px; }}
     QToolButton[popupMode="2"] {{ padding-right: 26px; }}
 
-    QFrame#seg {{ background: {FIELD}; border: 1px solid {LINE}; border-radius: {rc}px; }}
+    QFrame#seg {{ background: {FIELD}; border: 1px solid {EDGE_BUTTON}; border-radius: {rc}px; }}
     QPushButton#segbtn {{ background: transparent; border: none; border-radius: {max(0, rc - 2)}px; color: {SEC};
         padding: 0px 10px; min-height: {inner - 4}px; max-height: {inner - 4}px; font-weight: 400; }}
     QPushButton#segbtn:hover {{ color: {TEXT}; }}
     QPushButton#segbtn:checked {{ background: {RAISED2}; color: {TEXT}; }}
     QPushButton#segbtn:focus {{ border: {ow}px solid {OUTLINE}; padding: 0px {10 - ow}px; }}
 
-    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {FIELD}; color: {TEXT}; border: 1px solid {LINE2};
+    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {FIELD}; color: {TEXT}; border: 1px solid {EDGE};
         border-radius: {rc}px; padding: 0px {fpad}px; min-height: {inner}px; max-height: {inner}px;
         selection-background-color: {TINT_TICK}; selection-color: {TEXT}; }}
     QComboBox {{ background: {RAISED}; padding-right: 26px; }}
@@ -479,13 +515,13 @@ def stylesheet():
 
     QCheckBox, QRadioButton {{ spacing: 8px; background: transparent; }}
     QCheckBox::indicator, QTreeView::indicator, QListView::indicator, QTableView::indicator {{
-        width: 14px; height: 14px; border-radius: {min(7, max(3, rc // 2))}px; border: 1px solid {LINE2}; background: {FIELD}; }}
-    QCheckBox::indicator:hover {{ border: 1px solid {SEC}; }}
+        width: 14px; height: 14px; border-radius: {min(7, max(3, rc // 2))}px; border: 1px solid {EDGE_TICK}; background: {FIELD}; }}
+    QCheckBox::indicator:hover {{ border: 1px solid {TEXT}; }}
     QCheckBox:focus {{ color: {TEXT}; }}
     QCheckBox::indicator:focus {{ border: {ow}px solid {OUTLINE}; }}
     QCheckBox::indicator:checked, QTreeView::indicator:checked, QListView::indicator:checked, QTableView::indicator:checked {{
         background: {g}; border: 1px solid {ACC2}; image: url("{_check(ON_ACCENT)}"); }}
-    QRadioButton::indicator {{ width: 14px; height: 14px; border-radius: 7px; border: 1px solid {LINE2}; background: {FIELD}; }}
+    QRadioButton::indicator {{ width: 14px; height: 14px; border-radius: 7px; border: 1px solid {EDGE_TICK}; background: {FIELD}; }}
     QRadioButton::indicator:checked {{ background: {g}; border: 4px solid {FIELD}; }}
     QCheckBox:disabled, QRadioButton:disabled {{ color: {FAINT}; }}
 
@@ -510,7 +546,7 @@ def stylesheet():
     QHeaderView::down-arrow {{ image: url("{_tri(ACCENT, False)}"); width: 10px; height: 10px; }}
     QTableCornerButton::section {{ background: {PANEL}; border: none; }}
 
-    QPlainTextEdit, QTextEdit {{ background: {FIELD}; color: {SEC}; border: 1px solid {LINE}; border-radius: {rc}px;
+    QPlainTextEdit, QTextEdit {{ background: {FIELD}; color: {SEC}; border: 1px solid {EDGE}; border-radius: {rc}px;
         padding: 6px; font-family: "{MONO}"; font-size: {fc}px; selection-background-color: {TINT_TICK}; }}
 
     QProgressBar {{ background: {RAISED2}; border: none; border-radius: 3px; min-height: 6px; max-height: 6px; }}

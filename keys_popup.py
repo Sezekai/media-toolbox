@@ -13,8 +13,11 @@ import theme
 from widgets import button, label
 
 KEYS = [
+    ("Moving round", [("Ctrl+0", "Home"), ("Ctrl+1 to Ctrl+4", "Video tools, Picture tools, Folder tools, Downloads"),
+                      ("Ctrl+Tab", "The next tool in the group (Ctrl+Shift+Tab: the one before)"),
+                      ("Tab, then ← →", "Move along the tabs; Space or Enter opens one")]),
     ("Anywhere", [("K", "Open or close this list"), ("S", "Settings"), ("L", "Open or close the log"),
-                  ("M", "Hide or show the tabs (groups and tools)"), ("H", "Hide toolbars and side panels, to see only the work"),
+                  ("M", "Hide or show the row of tabs"), ("H", "Hide toolbars and side panels, to see only the work"),
                   ("F or F11", "Full screen"), ("/ or Ctrl+F", "Go to the search or filter box"),
                   ("Esc", "Close or leave, innermost first: this list, Gallery, full screen, the log, hidden panels"),
                   ("Ctrl+Z", "Undo the last move"), ("Ctrl+Shift+I", "Copy a debug report for bug reports")]),

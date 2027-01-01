@@ -469,7 +469,7 @@ class ImageComparePage(Page):
             self.group_index = -1
             self.list.clear()
             self.viewer.set_empty("Add a folder (or drop one here). Every folder in it with two or more pictures "
-                                  "becomes a group to compare. Folders you add are remembered.")
+                                  "becomes a group to compare. Folders you add are remembered.", intro=not self.roots)
 
     def _tree_clicked(self, item, column):
         data = item.data(0, ROLE)

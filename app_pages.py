@@ -82,7 +82,8 @@ class Box(QFrame):
             return QSize(max(self.min_w, base.width()), base.height())
         host = self.area.widget()
         m = self.layout().contentsMargins()
-        bar = max(self.area.verticalScrollBar().sizeHint().width(), self.area.verticalScrollBar().width(), 12)
+        sb = self.area.verticalScrollBar()
+        bar = max(sb.sizeHint().width(), sb.width() if sb.isVisible() else 0, 12)  # a hidden bar is 100 px wide
         need = host.minimumSizeHint().width() + m.left() + m.right() + bar + 2
         head = self.head.minimumSize().width() + m.left() + m.right()
         return QSize(max(self.min_w, need, head), max(base.height(), self.min_h))
@@ -145,34 +146,155 @@ def option(layout, title, note, *controls):
     layout.addSpacing(6)
 
 
-def group(layout, title, note=""):
-    """A heading over a group of settings."""
-    if layout.count():
-        layout.addSpacing(12)
-    head = QHBoxLayout()
-    head.setContentsMargins(2, 0, 2, 2)
-    head.setSpacing(10)
-    head.addWidget(label(title, "heading"))
-    if note:
-        head.addWidget(ElidedLabel(note, "caption"), 1)
-    else:
-        head.addStretch(1)
-    layout.addLayout(head)
+class SectionHead(QAbstractButton):
+    """A section's header: an arrow, its name and, while it's folded, a line saying what's set in it. Tab
+    reaches it; Space or Enter folds and unfolds it."""
+
+    def __init__(self, title, note=""):
+        super().__init__()
+        self.title, self.note, self.summary, self.open = title, note, "", True
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setAccessibleName(title)
+        from PySide6.QtWidgets import QSizePolicy
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+
+    def sizeHint(self):
+        return QSize(200, max(38, theme.FONT_SIZE * 3))
+
+    def minimumSizeHint(self):
+        f = QFont(self.font())
+        f.setWeight(QFont.Weight.DemiBold)
+        from PySide6.QtGui import QFontMetrics
+        return QSize(30 + QFontMetrics(f).horizontalAdvance(self.title) + 8, self.sizeHint().height())
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+            return
+        super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        from PySide6.QtCore import QPointF, QRect, QRectF
+        from PySide6.QtGui import QFontMetrics, QPainter, QPen
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        if self.underMouse():
+            p.fillRect(QRect(0, 1, w, h - 1), QColor(theme.mix(theme.PANEL, theme.RAISED, 0.6)))
+        p.fillRect(QRect(0, 0, w, 1), QColor(theme.LINE))  # the hairline over each section
+        # the arrow: pointing down when open, right when folded
+        p.setPen(QPen(QColor(theme.SEC), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        cx, cy = 12, h / 2
+        pts = ([QPointF(cx - 4, cy - 2), QPointF(cx, cy + 2), QPointF(cx + 4, cy - 2)] if self.open else
+               [QPointF(cx - 2, cy - 4), QPointF(cx + 2, cy), QPointF(cx - 2, cy + 4)])
+        p.drawPolyline(pts)
+        f = QFont(self.font())
+        f.setPixelSize(theme.FONT_SIZE)
+        f.setWeight(QFont.Weight.DemiBold)
+        p.setFont(f)
+        p.setPen(QColor(theme.TEXT))
+        x = 30
+        tw = QFontMetrics(f).horizontalAdvance(self.title)
+        p.drawText(QRect(x, 0, w - x, h), int(Qt.AlignVCenter | Qt.AlignLeft), self.title)
+        # folded: what's set, in a column that lines up with the settings' own names
+        extra = self.note if self.open else (self.summary or self.note)
+        if extra:
+            f2 = QFont(self.font())
+            f2.setPixelSize(max(theme.FONT_SIZE - 1, 12))
+            p.setFont(f2)
+            p.setPen(QColor(theme.FAINT if self.open else theme.SEC))
+            left = max(x + tw + 16, min(x + 260, int(w * 0.38)))
+            text = QFontMetrics(f2).elidedText(extra, Qt.ElideRight, max(0, w - left - 8))
+            p.drawText(QRect(left, 0, w - left - 8, h), int(Qt.AlignVCenter | Qt.AlignLeft), text)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(theme.TEXT), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 2, -1, -1), 6, 6)
+        p.end()
+
+
+class Section(QFrame):
+    """A group of settings that folds away (DESIGN.md, "Option sections"): the header, then its settings as
+    rows split by hairlines. Folded, the header says what's set. Which are open is remembered."""
+
+    def __init__(self, title, note="", open_=True, key=None):
+        super().__init__()
+        self.setObjectName("section")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.head = SectionHead(title, note)
+        self.head.clicked.connect(self.toggle)
+        v.addWidget(self.head)
+        self.body = QWidget()
+        self.v = QVBoxLayout(self.body)
+        self.v.setContentsMargins(0, 0, 0, 8)
+        self.v.setSpacing(0)
+        v.addWidget(self.body)
+        self.key = key
+        self.summary_fn = None
+        opened = settings.load().get("sections_open", {})
+        self.set_open(opened.get(key, open_) if key else open_)
+
+    def set_open(self, on, remember=False):
+        self.head.open = on
+        self.head.setAccessibleDescription("open" if on else "folded")
+        self.body.setVisible(on)
+        self.head.update()
+        if remember and self.key:
+            opened = dict(settings.load().get("sections_open", {}))
+            opened[self.key] = on
+            settings.save({"sections_open": opened})
+
+    def is_open(self):
+        return self.head.open
+
+    def toggle(self):
+        self.set_open(not self.head.open, remember=True)
+        self.refresh()
+
+    def refresh(self):
+        """Ask the section for its one-line summary again (after a setting in it changed)."""
+        if self.summary_fn is not None:
+            try:
+                self.head.summary = self.summary_fn() or ""
+            except Exception:
+                self.head.summary = ""
+            self.head.update()
+
+
+def group(layout, title, note="", open_=True, key=None, summary=None):
+    """Start a section of settings: the settings added to `layout` after this go into it. Returns it."""
+    sec = Section(title, note, open_, key)
+    sec.summary_fn = summary
+    layout.addWidget(sec)
+    layout._section = sec
+    sec.refresh()
+    return sec
+
+
+def into(layout):
+    """Where a setting added to `layout` goes: the section started last with group(), if any."""
+    sec = getattr(layout, "_section", None)
+    return sec.v if sec is not None else layout
 
 
 class SettingRow(QFrame):
-    """One setting as its own card: its name and a short note in a column on the left, and its controls right
-    beside that column, so each control sits next to what it's for (the spare width is at the end of the card).
-    When the card is too narrow for both side by side, the controls go under the text instead of squeezing it."""
+    """One setting as a row of its section (hairlines between rows): its name and a short note in a column on
+    the left, and its controls right beside that column, so each control sits next to what it's for (the spare
+    width is at the end). When the row is too narrow for both side by side, the controls go under the text
+    instead of squeezing it."""
     TEXT_MIN, TEXT_MAX, FIELD_MAX = 160, 340, 520
 
     def __init__(self, title, note, controls, tip=None, elide=False):
         super().__init__()
         self.setObjectName("setrow")
         from PySide6.QtWidgets import QBoxLayout, QLineEdit, QSizePolicy
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.box = QBoxLayout(QBoxLayout.LeftToRight, self)
-        self.box.setContentsMargins(12, 7, 10, 7)
+        self.box.setContentsMargins(30, 9, 6, 9)
         self.box.setSpacing(16)
         self.text = QWidget()
         text = QVBoxLayout(self.text)
@@ -218,12 +340,20 @@ class SettingRow(QFrame):
             self.box.addStretch(0)  # takes what's left once the text box is at FIELD_MAX
             self.controls.setMaximumWidth(max(self.FIELD_MAX, self.controls.sizeHint().width()))
 
+    def sizeHint(self):
+        return QSize(self.minimumSizeHint().width(), super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        """As narrow as its widest control, under the text: the panel can't be squeezed past that."""
+        return QSize(self.controls.minimumSizeHint().width() + 18, super().minimumSizeHint().height())
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         from PySide6.QtWidgets import QBoxLayout
         # the text column: up to TEXT_MAX (about 42% of the card); it gives way to the controls down to TEXT_MIN,
         # and only then do the controls go underneath
-        room = self.width() - self.controls.minimumSizeHint().width() - 38
+        # (measured with the side-by-side margins whatever the row is now, so it can't flip back and forth)
+        room = self.width() - self.controls.minimumSizeHint().width() - 30 - 6 - 16
         tw = min(self.TEXT_MAX, int(self.width() * 0.42), room)
         # stack once the column can't hold the name on one line (or TEXT_MIN, for long names that wrap anyway)
         stacked = tw < min(max(self.TEXT_MIN, self.title.sizeHint().width()), 260)
@@ -243,6 +373,7 @@ class SettingRow(QFrame):
             # stacked, the text takes the whole width (an aligned item would get its narrow size hint)
             self.box.setAlignment(self.text, (Qt.Alignment() if stacked else Qt.AlignVCenter))
             self.box.setSpacing(6 if stacked else 16)
+            self.box.setContentsMargins(12 if stacked else 30, 9, 6, 9)  # stacked: the controls get the width
             changed = True
         if changed:
             self.updateGeometry()  # its height changes with the layout: let the panel make room
@@ -251,7 +382,7 @@ class SettingRow(QFrame):
 def setting(layout, title, note, *controls, tip=None, elide=False):
     """Add a SettingRow. Returns (the card, its note label)."""
     frame = SettingRow(title, note, controls, tip, elide)
-    layout.addWidget(frame)
+    into(layout).addWidget(frame)
     return frame, frame.note
 
 
@@ -288,7 +419,7 @@ class SettingsPage(Page):
         self.body.addWidget(area, 1)
 
         # ----- the app -----
-        group(left, "The app")
+        group(left, "The app", key="set_app")
         self.click = Segmented([("select", "Selects it"), ("tick", "Ticks it")],
                                "tick" if saved.get("click_ticks") else "select")
         self.click.changed.connect(lambda val: settings.save({"click_ticks": val == "tick"}))
@@ -303,7 +434,7 @@ class SettingsPage(Page):
         _f, self.gpu_found = setting(left, "Decode duplicate scans on", "Looking for a GPU\u2026", self.use)
 
         # ----- the engine -----
-        group(left, "Duplicate engine")
+        group(left, "Duplicate engine", key="set_engine")
         self.install_btn = button("Install engine\u2026")
         self.install_btn.clicked.connect(lambda: engine_ui.install(self.app))
         self.update_btn = button("Check for an update")
@@ -326,12 +457,12 @@ class SettingsPage(Page):
         self.findings_host.setContentsMargins(12, 8, 12, 8)
         self.findings_host.setSpacing(4)
         self.findings_frame.hide()
-        left.addWidget(self.findings_frame)
+        into(left).addWidget(self.findings_frame)
         self.findings = []
         engine_ui.on_change(self.refresh_engine)
 
         # ----- gallery-dl -----
-        group(left, "Downloads (gallery-dl)")
+        group(left, "Downloads (gallery-dl)", key="set_gdl")
         own = button("Use my gallery-dl.exe\u2026")
         own.clicked.connect(lambda: __import__("gdl_ui").pick_own(self.app))
         self.gdl_btn = button("Download it\u2026")
@@ -340,7 +471,7 @@ class SettingsPage(Page):
         __import__("gdl_ui").on_change(self.refresh_gdl)
 
         # ----- about: the version and updates -----
-        group(left, "About")
+        group(left, "About", key="set_about")
         self.auto_update = QCheckBox("Check automatically")
         self.auto_update.setToolTip("A few seconds after start-up, then twice a day while the app is open")
         self.auto_update.setChecked(saved.get("check_updates", True))
@@ -362,15 +493,15 @@ class SettingsPage(Page):
 
         # ----- storage -----
         group(right, "Storage", "Move any place to another drive. The old copy goes to the Recycle Bin once the "
-              "new one is checked.")
+              "new one is checked.", key="set_storage")
         self.storage_host = QVBoxLayout()
-        self.storage_host.setSpacing(4)
-        right.addLayout(self.storage_host)
+        self.storage_host.setSpacing(0)
+        into(right).addLayout(self.storage_host)
         self.size_labels = {}
         self._fill_storage()
 
         # ----- reset -----
-        group(right, "Reset", "Each asks first. Nothing here touches your videos or pictures.")
+        group(right, "Reset", "Each asks first. Nothing here touches your videos or pictures.", key="set_reset")
         for title, note, fn in (
                 ("Settings and sizes", "Choices, folder lists, box, column and window sizes. The look and storage "
                  "places stay.", self.reset_settings),

@@ -136,8 +136,11 @@ class Model(QAbstractTableModel):
             if col.key == "status":
                 return QColor({"Done": theme.OK, "Failed": theme.DANGER,
                                "Working": theme.accent_of(getattr(self, "owner", None))}.get(item.get("status"), theme.FAINT))
-            if item.get("own") and col.key in ("gif", "settings"):
-                return QColor(theme.accent_of(getattr(self, "owner", None)))  # own values show in the accent
+            # a video's own settings show bright; the defaults it follows show faint (DESIGN.md, "Defaults")
+            if col.key in ("gif", "settings"):
+                return QColor(theme.TEXT if item.get("own") else theme.FAINT)
+            if col.key == "clip":
+                return QColor(theme.TEXT if item.get("clip") else theme.FAINT)
             if index.column() > 0:
                 return QColor(theme.SEC)
         if role == Qt.TextAlignmentRole:
@@ -609,7 +612,7 @@ class GridDelegate(QStyledItemDelegate):
         path.addRoundedRect(box, 4, 4)
         if item["ticked"]:
             p.fillPath(path, QColor(theme.accent_of(self.coll)))
-            p.drawPixmap(box.x() + 2, box.y() + 2, icons.pixmap("check", "#111111", 14))
+            p.drawPixmap(box.x() + 2, box.y() + 2, icons.pixmap("check", theme.ON_GROUP, 14))
         else:
             p.fillPath(path, QColor(0, 0, 0, 110))
             p.setPen(QPen(QColor(255, 255, 255, 150), 1))

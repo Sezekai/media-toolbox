@@ -42,7 +42,7 @@ class Chip(QLabel):
         p.drawRoundedRect(QRectF(0, 0, self.size_, self.size_), 10, 10)
         icon = round(self.size_ * 0.56)
         off = (self.size_ - icon) / 2
-        p.drawPixmap(int(off), int(off), icons.pixmap(self.icon_name, "#111111", icon))
+        p.drawPixmap(int(off), int(off), icons.pixmap(self.icon_name, theme.ON_GROUP, icon))
         p.end()
         self.setPixmap(pm)
 

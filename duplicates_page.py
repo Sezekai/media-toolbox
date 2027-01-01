@@ -24,7 +24,7 @@ import theme
 import thumbs
 from media_utils import VIDEO_EXTENSIONS, open_path, show_in_explorer
 from pages_common import ToolPage, plural
-from widgets import (Banner, TintDelegate, fit, fixed_width, ElidedLabel, EmptyState, FlowLayout, Segmented, Ticking, add_folder, button, divider,
+from widgets import (Banner, TintDelegate, fit, lead, fixed_width, ElidedLabel, EmptyState, FlowLayout, Segmented, Ticking, add_folder, button, divider,
                      field_label, label, line_edit, muted, remember, remembered, results_panel, set_tag, tag,
                      tool_row, toolbar, wrap_row)
 
@@ -483,8 +483,9 @@ class DuplicatesPage(ToolPage):
     def refresh_buttons(self):
         if not hasattr(self, "btn_recycle"):
             return  # still being built (the saved video list loads before the buttons exist)
+        lead(self.scan_btn, not self.groups, "search")  # with copies found, Keep is the next step
         if self.mode.value() == "folder":
-            self.set_main(self.scan_btn, "Scan the folder", "a scan")
+            self.set_main(self.scan_btn, "Scan again" if self.groups else "Scan the folder", "a scan")
         else:
             n = sum(1 for i in self._file_items() if i.checkState(0) == Qt.Checked)
             self.set_main(self.scan_btn, f"Check {plural(n, 'video')}" if n else "Check videos",
@@ -923,6 +924,9 @@ class DuplicatesPage(ToolPage):
         group, _item = self._selection()
         if group is None:
             self.compare_scroll.hide()
+            self.compare_empty.show_intro(not self.groups)  # the first visit: nothing found yet
+            self.compare_empty.set_text("Add folders, then Find duplicates. Groups of copies show here."
+                                        if not self.groups else "Select a group to compare its copies.")
             self.compare_empty.show()
             return
         self.compare_empty.hide()

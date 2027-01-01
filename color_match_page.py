@@ -28,7 +28,7 @@ import theme
 import thumbs
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import FlexRow, Page, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, button, label, lead, tool_row, toolbar
 
 ROLE = Qt.UserRole
 METHODS = [("auto", "Automatic"), ("global", "One change for the whole picture"),
@@ -66,7 +66,7 @@ class MatchColoursPage(Page):
                                  tip="The picture whose colours the others will take on")
         self.target_btn.clicked.connect(self.choose_target)
         row.addWidget(self.target_btn)
-        add = button("Add pictures to change…", icon=icons.icon("image", theme.TEXT, 16))
+        self.add_btn = add = button("Add pictures to change…", icon=icons.icon("image", theme.TEXT, 16))
         add.clicked.connect(self.choose_sources)
         row.addWidget(add)
         row.addSpacing(10)
@@ -230,8 +230,11 @@ class MatchColoursPage(Page):
             self.list.addItem(it)
         self.list.blockSignals(False)
         self.target_btn.setText("Change the target…" if self.target else "Choose the target…")
-        self.target_btn.setProperty("kind", "secondary" if self.target else "primary")
         n = len(self.sources)
+        # the one white button is the next step: the target, then the pictures to change, then Save
+        lead(self.target_btn, not self.target, "match_colour")
+        lead(self.add_btn, bool(self.target) and not n, "image")
+        lead(self.save_btn, bool(self.target and n), "save")
         self.save_btn.setEnabled(bool(self.target and n))
         self.save_btn.setText(f"Save {n} matched" if n > 1 else "Save the matched picture" if n else "Save")
         self.make_target.setEnabled(bool(n))
@@ -247,7 +250,7 @@ class MatchColoursPage(Page):
             self.result.setText("")
             self.viewer.set_empty("Choose the target (the colours to copy) and the pictures to change, or drop them "
                                   "here. The first picture dropped becomes the target." if not self.target else
-                                  "Now add the pictures to change.")
+                                  "Now add the pictures to change.", intro=not self.target and not self.sources)
 
     def _thumb(self, it, path):
         img = thumbs.shared().get(path)

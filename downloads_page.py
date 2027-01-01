@@ -69,6 +69,7 @@ class DownloadsPage(Page):
         self.loading = False
         self.running = None        # the job, while one of ours runs
         self.run_files = []
+        self.run_used = False      # This run stays small until something has run
 
         self.engine_banner = Banner("gallery-dl isn't set up.", "Use the gallery-dl.exe you have, or download "
                                     "the newest one (about 13 MB).", "Set up…", lambda: gdl_ui.setup(self.app),
@@ -82,9 +83,12 @@ class DownloadsPage(Page):
         # ----- toolbar: what's selected and the main actions -----
         bar, rows = toolbar()
         top = tool_row()
+        self.sel_icon = QLabel()
+        top.addWidget(self.sel_icon)
         self.sel_title = label("", "heading")
         top.addWidget(self.sel_title)
-        self.sel_note = ElidedLabel("", "muted")
+        self.sel_note = ElidedLabel("", "caption")
+        self.sel_note.setMinimumWidth(60)
         top.addWidget(self.sel_note, 1)
         self.save_btn = button("Save", icon=icons.icon("save", theme.TEXT, 16),
                                tip="Keep these settings (and this download's history) in Saved")
@@ -133,8 +137,15 @@ class DownloadsPage(Page):
 
         # ----- middle: the options -----
         self.opt_box = Box("Options", min_w=330)
+        self.opt_note = label("", "caption")
+        self.opt_box.head.insertWidget(1, self.opt_note)
+        self.open_all_btn = button("Open all", "ghost", tip="Open every section (or fold them all)")
+        self.open_all_btn.clicked.connect(self._open_all)
+        self.opt_box.head.addWidget(self.open_all_btn)
+        self.opt_box.v.setSpacing(0)
         self._build_options(self.opt_box.v)
         self.opt_box.finish()
+        self._sections_changed()
         self.list_view = gdl_list_ui.BookmarksList(self)
         self.list_view.closed.connect(self.close_list)
         self.list_holder = Box("Bookmarks list", min_w=330)
@@ -145,13 +156,21 @@ class DownloadsPage(Page):
         self.mid.addWidget(self.list_holder)
 
         # ----- right: the run and the history -----
-        self.run_box = Box("This run", min_w=280)
+        self.run_box = Box("This run", min_w=280, scroll=False)  # as tall as what it shows
         self._build_run(self.run_box.v)
         self.hist_box = Box("History", "what this download remembers", min_w=280)
         self._build_history(self.hist_box.v)
         self.hist_box.finish()
-        right = splitter("gdl_right", Qt.Vertical, [self.run_box, self.hist_box], [420, 220])
-        self.cols = splitter("gdl_cols", Qt.Horizontal, [self.list_box, self.mid, right], [260, 520, 380])
+        # This run stays small until something runs; History takes the rest of the column
+        right = QWidget()
+        self.right_box = QVBoxLayout(right)
+        self.right_box.setContentsMargins(0, 0, 0, 0)
+        self.right_box.setSpacing(theme.GAP)
+        self.right_box.addWidget(self.run_box)
+        self.right_box.addWidget(self.hist_box, 1)
+        self.cols = splitter("gdl_cols2", Qt.Horizontal, [self.list_box, self.mid, right], [272, 540, 370])
+        for n, grow in enumerate((0, 1, 0)):  # a wider window widens the options
+            self.cols.setStretchFactor(n, grow)
         self.body.addWidget(self.cols, 1)
         self.panels.append(self.list_box)
 
@@ -160,12 +179,20 @@ class DownloadsPage(Page):
         self.timer.timeout.connect(self._tick)
         self.fill_list()
         self.refresh_engine()
+        self._run_size()
 
     # ================================================================ options form
     def _build_options(self, v):
         self.w = {}
+        self.sections = []
+
+        def section(title, note="", summary=None, open_=False):
+            sec = group(v, title, note, open_=open_, key="gdl_" + title.split()[0].lower(), summary=summary)
+            self.sections.append(sec)
+            sec.head.clicked.connect(self._sections_changed)
+
         # what and where
-        group(v, "What and where")
+        section("What and where", open_=True, summary=self._sum_where)
         self.urls = QPlainTextEdit()
         self.urls.setPlaceholderText("https://x.com/someone/media\nOne address per line")
         self.urls.setFixedHeight(64)
@@ -193,7 +220,7 @@ class DownloadsPage(Page):
         _f, self.naming_note = setting(v, "File names", "", self.w["naming"], self.pattern)
 
         # login
-        group(v, "Login", "for pages you have to be signed in to see")
+        section("Login", "for pages you have to be signed in to see", self._sum_login)
         self.w["login"] = Segmented([("none", "None"), ("browser", "From a browser"), ("file", "Cookies file")])
         self.w["login"].changed.connect(self._login_changed)
         self.browser = QComboBox()
@@ -216,7 +243,7 @@ class DownloadsPage(Page):
         self.cookies_card, _n = setting(v, "Cookies file", "", self.cookies, self.cookies_btn)
 
         # what to get
-        group(v, "What to get")
+        section("What to get", summary=self._sum_get)
         boxes = []
         for key, text in (("photos", "Pictures"), ("videos", "Videos"), ("gifs", "GIFs")):
             cb = QCheckBox(text)
@@ -233,7 +260,7 @@ class DownloadsPage(Page):
         self.twitter_card, _n = setting(v, "Twitter also", "For profiles and searches.", *tboxes)
 
         # skipping
-        group(v, "Skipping")
+        section("Skipping", summary=self._sum_skip)
         self.w["history"] = QCheckBox("On")
         self.w["history"].toggled.connect(lambda on: (self._set("history", on), self._show_parts()))
         setting(v, "Remember what's downloaded", "Run it again and only new files download.", self.w["history"])
@@ -274,7 +301,7 @@ class DownloadsPage(Page):
                                       "(Twitter). For the folders you sort downloads into.", hold)
 
         # limits
-        group(v, "Limits")
+        section("Limits", summary=self._sum_limits)
         self.after = line_edit("", "2025-01-31", width=110)
         self.after.editingFinished.connect(lambda: self._set("after", self.after.text().strip()))
         self.before = line_edit("", "2026-12-31", width=110)
@@ -309,7 +336,7 @@ class DownloadsPage(Page):
                 "limits) and how often to retry.", self.rate, self.w["wait"], self.w["retries"])
 
         # extras
-        group(v, "Extras")
+        section("Extras", summary=self._sum_extras)
         eboxes = []
         for key, text in (("metadata", "Save post details (.json)"), ("post_date", "File date = post date"),
                           ("zip", "Put them in a zip")):
@@ -324,7 +351,7 @@ class DownloadsPage(Page):
                 "itself (config.json).", self.w["use_config"])
 
         # advanced
-        group(v, "Advanced")
+        section("Advanced", summary=self._sum_advanced)
         self.extra = line_edit("", "--sleep 2 -o videos=false", mono=True)
         self.extra.setMinimumWidth(180)
         self.extra.editingFinished.connect(lambda: self._set("extra", self.extra.text().strip()))
@@ -349,9 +376,92 @@ class DownloadsPage(Page):
         setting(v, "The command", "The same download in a Command Prompt (without the app's history checks).",
                 hold2)
 
+    # ----- what a folded section says is set in it -----
+    def _opts(self):
+        return ge.options(self.current) if self.current is not None else dict(ge.DEFAULTS)
+
+    def _sum_where(self):
+        o = self._opts()
+        folder = o.get("folder") or "no folder chosen"
+        names = {"original": "original names", "default": "gallery-dl's names", "custom": "custom names"}
+        return f"{folder} · {names.get(o.get('naming'), '')}"
+
+    def _sum_login(self):
+        o = self._opts()
+        if o.get("login") == "browser":
+            who = o.get("profile") or "its usual profile"
+            return f"From a browser · {str(o.get('browser', '')).capitalize()}, {who}"
+        if o.get("login") == "file":
+            return f"Cookies file · {o.get('cookies_file') or 'none chosen'}"
+        return "None: public pages only"
+
+    def _sum_get(self):
+        o = self._opts()
+        kinds = [t for k, t in (("photos", "pictures"), ("videos", "videos"), ("gifs", "GIFs")) if o.get(k)]
+        text = (", ".join(kinds[:-1]) + " and " + kinds[-1] if len(kinds) > 1 else kinds[0] if kinds else "nothing")
+        extra = [t for k, t in (("retweets", "retweets"), ("replies", "replies"), ("quoted", "quoted tweets"))
+                 if o.get(k)]
+        return text[0].upper() + text[1:] + (f" · also {', '.join(extra)}" if extra else "")
+
+    def _sum_skip(self):
+        o = self._opts()
+        if not o.get("history"):
+            return "Doesn't remember what's downloaded: every run gets everything"
+        n = int(o.get("stop_after") or 0)
+        folders = len(o.get("skip_folders") or [])
+        text = f"Remembers what's downloaded · stops after {n:,} in a row you have" if n else \
+            "Remembers what's downloaded · never stops early"
+        return text + (f" · skips {plural(folders, 'folder')}" if folders else "")
+
+    def _sum_limits(self):
+        o = self._opts()
+        bits = []
+        if o.get("after") or o.get("before"):
+            bits.append(f"posts {o.get('after') or '…'} to {o.get('before') or '…'}")
+        if int(o.get("first") or 0):
+            bits.append(f"the first {int(o['first']):,}")
+        if o.get("size_min") or o.get("size_max"):
+            bits.append(f"{o.get('size_min') or '0'} to {o.get('size_max') or 'any'} per file")
+        if o.get("rate"):
+            bits.append(f"{o['rate']}/s")
+        if float(o.get("wait") or 0):
+            bits.append(f"waits {float(o['wait']):g} s")
+        return " · ".join(bits).capitalize() if bits else "None: every date, size and number of files"
+
+    def _sum_extras(self):
+        o = self._opts()
+        bits = [t for k, t in (("metadata", "post details (.json)"), ("post_date", "file date = post date"),
+                               ("zip", "in a zip")) if o.get(k)]
+        if o.get("use_config"):
+            bits.append("your gallery-dl settings file")
+        text = " · ".join(bits)
+        return text[0].upper() + text[1:] if text else "None"
+
+    def _sum_advanced(self):
+        o = self._opts()
+        bits = [f"adds {o['extra']}" if o.get("extra") else "no extra options"]
+        if o.get("debug"):
+            bits.append("detailed output")
+        return " · ".join(bits).capitalize() + " · the command"
+
+    def _refresh_sections(self):
+        for sec in getattr(self, "sections", []):
+            sec.refresh()
+        self._sections_changed()
+
+    def _sections_changed(self):
+        every = all(sec.is_open() for sec in self.sections)
+        self.open_all_btn.setText("Fold all" if every else "Open all")
+
+    def _open_all(self):
+        every = all(sec.is_open() for sec in self.sections)
+        for sec in self.sections:
+            sec.set_open(not every, remember=True)
+        self._sections_changed()
+
     # ================================================================ run and history panels
     def _build_run(self, v):
-        self.stage = label("Nothing running.", "value")
+        self.stage = label("Nothing running", "value")
         self.stage.setWordWrap(True)
         v.addWidget(self.stage)
         self.bar = QProgressBar()
@@ -379,6 +489,23 @@ class DownloadsPage(Page):
                                       tip="Everything every download has done, kept for good")
         self.history_log_btn.clicked.connect(lambda: gdl_history_ui.show(self))
         v.addWidget(button_row([self.open_run, self.show_file], [self.history_log_btn]))
+
+    def _idle_stage(self):
+        """Before anything runs, This run says when this download last ran."""
+        if self.running is not None or self.run_used or self.current is None:
+            return
+        last = (self.current.get("last") or {}).get("when")
+        self.stage.setText("Nothing running" + (f" · last run {ago(last)}" if last and self.sid != BOTH else
+                                                " · not run yet" if self.sid != BOTH else ""))
+
+    def _run_size(self):
+        """This run is one line and its buttons until something runs; then it shows the progress and the files
+        and takes more of the column than History."""
+        grown = self.running is not None or self.run_used
+        for w in (self.bar, self.times, self.counts, self.files):
+            w.setVisible(grown)
+        self.right_box.setStretch(0, 3 if grown else 0)
+        self.right_box.setStretch(1, 2 if grown else 1)
 
     def _files_hint(self):
         self.files.clear()
@@ -568,6 +695,7 @@ class DownloadsPage(Page):
         self.loading = False
         self._show_parts()
         self._show_command()
+        self._refresh_sections()
 
     def _set(self, key, value):
         if self.loading or self.current is None:
@@ -581,6 +709,7 @@ class DownloadsPage(Page):
     def _changed(self):
         self._show_command()
         self._show_parts()
+        self._refresh_sections()
         kind = self.current.get("kind")
         if kind == "bookmarks":
             self._store_account()
@@ -694,14 +823,21 @@ class DownloadsPage(Page):
         kind = self.current.get("kind")
         name = "Both bookmark accounts" if self.sid == BOTH else gs.title(self.current)
         self.sel_title.setText(name)
-        self.opt_box.title_label.setText("Options" if self.sid != BOTH else
-                                               "Options shared by both accounts (each keeps its folder)")
-        notes = {"bookmarks": "Settings save as you change them.",
-                 "saved": "Unsaved changes." if self.dirty else "Saved.",
-                 "recent": "Not saved. Save it to keep it in Saved.",
-                 "new": "Not run yet. It goes to Recent when you run it."}
-        last = (self.current.get("last") or {}).get("when")
-        self.sel_note.setText(notes.get(kind, "") + (f"  Last run {ago(last)}." if last and self.sid != BOTH else ""))
+        self.sel_icon.setPixmap(icons.pixmap({"bookmarks": "bookmark", "saved": "save", "recent": "history"}.get(
+            kind, "download"), theme.accent_of(self), 16))
+        kinds = {"bookmarks": "Twitter bookmarks", "saved": "Saved", "recent": "Recent", "new": "New download"}
+        urls = self.current.get("urls") or []
+        where = gs.BOOKMARKS_URL if kind == "bookmarks" else (urls[0] + (f" and {len(urls) - 1} more" if len(urls) > 1
+                                                                          else "") if urls else "no address yet")
+        self.sel_note.setText(f"{kinds.get(kind, '')} · {where}")
+        self.opt_box.title_label.setText("Options" if self.sid != BOTH else "Options shared by both accounts")
+        notes = {"bookmarks": "saved as you change them" + (" · each account keeps its folder" if self.sid == BOTH
+                                                            else ""),
+                 "saved": "unsaved changes" if self.dirty else "saved",
+                 "recent": "not saved: Save keeps it in Saved",
+                 "new": "not run yet: it goes to Recent when it runs"}
+        self.opt_note.setText(notes.get(kind, ""))
+        self._idle_stage()
         self.save_btn.setVisible(kind in ("saved", "recent", "new"))
         self.save_btn.setEnabled(kind != "saved" or self.dirty)
         self.save_new_btn.setVisible(kind == "saved")
@@ -978,6 +1114,7 @@ class DownloadsPage(Page):
         self._files_hint()
         self.run_files = []
         self.run_folder = ge.options(sources[0])["folder"]
+        self.run_used = True
         self.stage.setText("Waiting to start…")
         self.counts.setText("")
         self.bar.setValue(0)
@@ -986,6 +1123,7 @@ class DownloadsPage(Page):
                        short="Downloading", own_log=True, done=self._finished,
                        failed=self._failed)
         self.running = job
+        self._run_size()
         self.app.start(job)
         self.timer.start()
 

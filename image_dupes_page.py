@@ -24,9 +24,15 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import FlexRow, Page, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, button, label, lead, tool_row, toolbar
 
 ROLE = Qt.UserRole
+
+
+def short_note(note):
+    """"Smaller (960 × 540)" → "Smaller": the size has its own column."""
+    import re
+    return re.sub(r"\s*\(\d+\s*×\s*\d+\)", "", note or "")
 KIND_LABELS = [("exact", "Exact copies"), ("resized", "Resized / re-saved"), ("cropped", "Cropped"),
                ("similar", "Similar")]
 
@@ -70,7 +76,7 @@ class ImageDupesPage(Page):
         # toolbar
         bar, rows = toolbar()
         row = tool_row()
-        add = button("Add folder…", icon=icons.icon("folder", theme.TEXT, 16))
+        self.add_btn = add = button("Add folder…", icon=icons.icon("folder", theme.TEXT, 16))
         add.clicked.connect(self.choose_folder)
         row.addWidget(add)
         row.addWidget(label("Look", "muted"))
@@ -115,7 +121,7 @@ class ImageDupesPage(Page):
         self._sim_changed(self.sim.value())
 
         # left: folders with subfolder ticks
-        self.folders_box = Box("Folders", "untick to leave out", min_w=220)
+        self.folders_box = Box("Folders", "untick to leave out", min_w=220, scroll=False)  # as tall as its folders
         self.ftree = QTreeWidget()
         self.ftree.setHeaderHidden(True)
         self.ftree.setColumnCount(2)
@@ -123,11 +129,13 @@ class ImageDupesPage(Page):
         self.ftree.setTextElideMode(Qt.ElideMiddle)
         self.ftree.itemChanged.connect(self._folder_ticked)
         self.ftree.itemExpanded.connect(self._expand)
+        self.ftree.itemExpanded.connect(lambda _i: QTimer.singleShot(0, self._fit_folders))
+        self.ftree.itemCollapsed.connect(lambda _i: QTimer.singleShot(0, self._fit_folders))
         self.ftree.itemClicked.connect(self._folder_clicked)
         self.ftree.header().setStretchLastSection(False)
         self.ftree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.ftree.setColumnWidth(1, 22)
-        self.folders_box.v.addWidget(self.ftree, 1)
+        self.folders_box.v.addWidget(self.ftree)
         self.folders_note = label("", "caption", wrap=True)
         self.folders_box.v.addWidget(self.folders_note)
 
@@ -180,7 +188,13 @@ class ImageDupesPage(Page):
 
         # right: the big viewer
         self.viewer = iv.Viewer(extra_head=self._pane_extra)
-        self.left = splitter("imgdup_left", Qt.Vertical, [self.folders_box, self.groups_box], [220, 600])
+        # the folders take the height they need (up to about seven rows); the groups get the rest
+        self.left = QWidget()
+        lv = QVBoxLayout(self.left)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.setSpacing(theme.GAP)
+        lv.addWidget(self.folders_box)
+        lv.addWidget(self.groups_box, 1)
         self.cols = splitter("imgdup_cols", Qt.Horizontal, [self.left, self.viewer], [600, 900])
         self.body.addWidget(self.cols, 1)
         self.panels.append(self.left)
@@ -242,6 +256,24 @@ class ImageDupesPage(Page):
             (f"{plural(len(self.roots), 'folder')}" + (f", {plural(left, 'subfolder')} left out" if left else "") +
              ". Untick a folder to leave it out; × takes it off the list.") if self.roots else
             "Add folders (or drop them here). Their subfolders are included unless you untick them.")
+        QTimer.singleShot(0, self._fit_folders)
+        self._summary()
+
+    def _fit_folders(self):
+        """The folders list is as tall as its rows, up to seven (then it scrolls)."""
+        from PySide6.QtWidgets import QTreeWidgetItemIterator
+        rows = 0
+        it = QTreeWidgetItemIterator(self.ftree, QTreeWidgetItemIterator.NotHidden)
+        while it.value() is not None:
+            item = it.value()
+            parent = item.parent()
+            if parent is None or parent.isExpanded():
+                rows += 1
+            it += 1
+        self.ftree.setVisible(rows > 0)
+        if rows:
+            rh = max(self.ftree.sizeHintForRow(0), theme.ROW_H)
+            self.ftree.setFixedHeight(min(rows, 7) * rh + 4)
 
     def _add_children(self, parent, folder):
         try:
@@ -380,7 +412,7 @@ class ImageDupesPage(Page):
             top.setFirstColumnSpanned(True)
             for k, it in enumerate(g["items"]):
                 row = QTreeWidgetItem([Path(it["path"]).name,
-                                       it["note"] + (f" · {it['similarity']:.0f}%" if it["relation"] not in
+                                       short_note(it["note"]) + (f" · {it['similarity']:.0f}%" if it["relation"] not in
                                                      ("best", "exact") else ""),
                                        f"{it['w']}×{it['h']}  {fileops.human_size(it['size'])}",
                                        str(Path(it["path"]).parent)])
@@ -402,7 +434,7 @@ class ImageDupesPage(Page):
             self.group_index = -1
             self.viewer.set_empty("Add folders and press Find duplicates. Groups show here, each with its best "
                                   "picture marked; pick one to compare its pictures." if not self.roots else
-                                  "No duplicates to show. Press Find duplicates to look.")
+                                  "No duplicates to show. Press Find duplicates to look.", intro=not self.roots)
 
     def _summary(self):
         n = len(self.ticked)
@@ -411,6 +443,11 @@ class ImageDupesPage(Page):
                              f"pictures. {n:,} ticked ({fileops.human_size(size)})." if self.groups else "")
         for b in (self.recycle_btn, self.move_btn):
             b.setEnabled(n > 0)
+        # the next step: add folders, then Find, then recycle the ticked (the danger button)
+        lead(self.add_btn, not self.roots, "folder")
+        lead(self.find_btn, bool(self.roots) and not self.groups, "search")
+        self.find_btn.setEnabled(bool(self.roots))
+        self.find_btn.setText("Find again" if self.groups else "Find duplicates")
         self.recycle_btn.setText(f"Recycle {n:,} ticked" if n else "Recycle ticked")
         self.move_btn.setText(f"Move {n:,} ticked to…" if n else "Move ticked to…")
         self.groups_btn.setEnabled(bool(self.groups))
@@ -429,7 +466,8 @@ class ImageDupesPage(Page):
         g = self.groups[n]
         infos = [iv.info(i["path"]) for i in g["items"]]
         notes = {k: (i["note"] if i["relation"] == "best" else
-                     f"{i['note']}" + (f" {i['similarity']:.0f}%" if i["relation"] not in ("exact",) else ""))
+                     short_note(i["note"]) + (f" · {i['similarity']:.0f}%" if i["relation"] not in ("exact",)
+                                              else ""))
                  for k, i in enumerate(g["items"]) if k}
         self.viewer.set_items(infos, best=0, notes=notes)
         if select:

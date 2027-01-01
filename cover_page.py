@@ -437,7 +437,7 @@ class CoverPage(ToolPage):
     def refresh_buttons(self):
         n = sum(1 for i in self.coll.items() if i.get("pending"))
         self.set_main(self.go_btn, f"Set {plural(n, 'thumbnail')}" if n else "Set thumbnails",
-                      plural(n, "thumbnail"))
+                      plural(n, "thumbnail"), ready=n)
 
     def apply_all(self):
         todo = [i for i in self.coll.items() if i.get("pending") and Path(i["path"]).exists()]

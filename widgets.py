@@ -171,19 +171,11 @@ class PageHeader(QWidget):
         self._side = None
 
     def dock(self, toolbar):
-        """Put the screen's toolbar beside the name (its rows sit in the middle when it's taller than them)."""
+        """A tool screen: its tab already names it, so the toolbar takes the whole width and the name and what
+        the tool does show on its first visit instead (Intro, DESIGN.md "Header")."""
         self.toolbar = toolbar
-        rows = toolbar.layout()
-        rows.insertStretch(0, 1)
-        rows.addStretch(1)
+        self.names.hide()
         self.box.addWidget(toolbar, 1)
-        toolbar.installEventFilter(self)  # hidden or shown again: arrange again
-        self._arrange()
-
-    def eventFilter(self, obj, event):
-        if obj is self.toolbar and event.type() in (QEvent.Show, QEvent.Hide):
-            QTimer.singleShot(0, self._arrange)
-        return False
 
     def _title_width(self, px):
         f = QFont(self.title_label.font())
@@ -201,6 +193,8 @@ class PageHeader(QWidget):
         self._arrange()
 
     def _arrange(self):
+        if self.toolbar is not None:
+            return  # a tool screen: the toolbar alone
         from PySide6.QtWidgets import QBoxLayout
         side = False
         bar = self.toolbar
@@ -265,6 +259,19 @@ def set_kind(b, kind):
     b.setProperty("kind", kind)
     repolish(b)
     theme.set_glow(b) if kind == "primary" else b.setGraphicsEffect(None)
+
+
+def lead(b, on, icon_name=None):
+    """One white button per screen, the next step (DESIGN.md, "Buttons"): make b that button, or an ordinary
+    one once another step comes next. Its icon is redrawn in the matching ink."""
+    kind = "primary" if on else "secondary"
+    if icon_name:
+        b.setProperty("icon_name", icon_name)
+    if b.property("kind") != kind:
+        set_kind(b, kind)
+    name = b.property("icon_name")
+    if name:
+        b.setIcon(icons.icon(name, theme.ON_ACCENT if on else theme.TEXT, 16))
 
 
 _scaled = []
@@ -731,14 +738,128 @@ class Banner(QFrame):
             self.button.setText(action_text)
 
 
+def paint_intro(p, rect, intro, sentence):
+    """Intro, painted: for canvases that draw their own empty state (Crop borders, Eraser). intro is
+    (icon, title, about, colour) from set_intro."""
+    icon_name, title, about, colour = intro
+    head = theme.head_font(round(theme.FONT_SIZE * 3))
+    body = QFont(p.font())
+    body.setPixelSize(theme.FONT_SIZE + 2)
+    small = QFont(p.font())
+    small.setPixelSize(theme.FONT_SIZE)
+    wrap = int(Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap)
+    about_w = max(60, min(scaled(460), rect.width() - 40))
+    text_w = max(60, min(scaled(420), rect.width() - 40))
+    about_h = QFontMetrics(body).boundingRect(QRect(0, 0, about_w, 2000), wrap, about).height() if about else 0
+    text_h = QFontMetrics(small).boundingRect(QRect(0, 0, text_w, 2000), wrap, sentence).height() if sentence else 0
+    title_h = QFontMetrics(head).height()
+    total = 30 + 10 + title_h + 10 + about_h + 14 + text_h
+    y = rect.top() + max(0, (rect.height() - total) // 2)
+    cx = rect.center().x()
+    p.drawPixmap(cx - 15, y, icons.pixmap(icon_name, colour or theme.ACCENT, 30))
+    y += 40
+    p.setFont(head)
+    p.setPen(QColor(theme.TEXT))
+    p.drawText(QRect(rect.left(), y, rect.width(), title_h), int(Qt.AlignCenter), title.lower())
+    y += title_h + 10
+    p.setFont(body)
+    p.setPen(QColor(theme.SEC))
+    p.drawText(QRect(cx - about_w // 2, y, about_w, about_h), wrap, about)
+    y += about_h + 14
+    p.setFont(small)
+    p.setPen(QColor(theme.FAINT))
+    p.drawText(QRect(cx - text_w // 2, y, text_w, text_h), wrap, sentence)
+
+
+class Intro(QWidget):
+    """A tool's first visit (DESIGN.md, "First visit"): its icon in the group's colour, its name in Doto and what
+    it does. The tab names the tool from then on, so this shows only while the tool has nothing in it."""
+
+    def __init__(self):
+        super().__init__()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 6)
+        v.setSpacing(10)
+        self.icon = QLabel()
+        self.icon.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.icon)
+        self.title = QLabel()
+        self.title.setAlignment(Qt.AlignCenter)
+        self.title.setMinimumWidth(10)  # shrinks its font instead of pushing the panel wider (resizeEvent)
+        self._title_px = None
+        v.addWidget(self.title)
+        self.about = label("", "introtext", wrap=True)
+        self.about.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.about)
+        self._icon = self._colour = None
+        theme.on_change(self._recolour)
+
+    def set(self, icon_name, title, about, colour):
+        self._icon, self._colour = icon_name, colour
+        self.title.setText(title.lower())
+        self.about.setText(about)
+        self.about.setVisible(bool(about))
+        self._recolour()
+
+    def _title_font(self, width=None):
+        """The name in Doto at three times the text size, smaller when the panel is too narrow for it."""
+        px = round(theme.FONT_SIZE * 3)
+        width = width if width is not None else self.width()
+        if width > 20:
+            while px > theme.FONT_SIZE + 4 and \
+                    QFontMetrics(theme.head_font(px)).horizontalAdvance(self.title.text()) > width - 8:
+                px -= 2
+        if px != self._title_px:
+            self._title_px = px
+            self.title.setStyleSheet(f'font-family: "{theme.HEAD}"; font-size: {px}px; color: {theme.TEXT};')
+
+    def sizeHint(self):
+        base = super().sizeHint()
+        full = QFontMetrics(theme.head_font(round(theme.FONT_SIZE * 3))).horizontalAdvance(self.title.text()) + 12
+        return QSize(max(base.width(), full), base.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._title_font(event.size().width())
+
+    def _recolour(self):
+        try:
+            if self._icon:
+                self.icon.setPixmap(icons.pixmap(self._icon, self._colour or theme.ACCENT, 30))
+            self._title_px = None
+            self._title_font()
+        except RuntimeError:
+            pass
+
+
 class EmptyState(QWidget):
-    """A 28 px faint icon, one sentence on what goes here, and the button that fills it."""
+    """A 28 px faint icon, one sentence on what goes here, and the button that fills it. On a tool's first
+    visit (nothing added yet) the tool's Intro shows above it instead of the icon, and the button is the
+    screen's main one."""
 
     def __init__(self, icon_name, sentence, action_text=None, action=None):
         super().__init__()
-        v = QVBoxLayout(self)
-        v.setAlignment(Qt.AlignCenter)
+        # a centred column up to 480 px wide: its lines wrap to the column and keep their whole height
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(12, 12, 12, 12)
+        outer.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        column = QWidget()
+        column.setMaximumWidth(scaled(480))
+        row.addWidget(column, 100)
+        row.addStretch(1)
+        outer.addLayout(row)
+        outer.addStretch(1)
+        v = QVBoxLayout(column)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(10)
+        self.intro = Intro()
+        self.intro.hide()
+        v.addWidget(self.intro)
+        self._first = self._sentence = sentence
+        self._intro_set = False
+        self._intro_forced = None
         self.icon = QLabel()
         self.icon.setAlignment(Qt.AlignCenter)
         self._icon_name = icon_name
@@ -746,8 +867,7 @@ class EmptyState(QWidget):
         v.addWidget(self.icon)
         self.text = label(sentence, "empty", wrap=True)
         self.text.setAlignment(Qt.AlignCenter)
-        self.text.setMaximumWidth(420)
-        v.addWidget(self.text, 0, Qt.AlignCenter)
+        v.addWidget(self.text)
         self.button = None
         if action_text:
             self.button = button(action_text)
@@ -764,10 +884,31 @@ class EmptyState(QWidget):
 
     def set_text(self, sentence, action_text=None):
         self.text.setText(sentence)
+        self._sentence = sentence
         if self.button is not None:
             self.button.setVisible(bool(action_text))
             if action_text:
                 self.button.setText(action_text)
+        self._show_intro()
+
+    def set_intro(self, icon_name, title, about, colour):
+        self.intro.set(icon_name, title, about, colour)
+        self._intro_set = True
+        self._show_intro()
+
+    def show_intro(self, on):
+        """Say whether it's the first visit, for screens where the sentence doesn't tell (None: by the sentence)."""
+        self._intro_forced = on
+        self._show_intro()
+
+    def _show_intro(self):
+        first = self._sentence == self._first if self._intro_forced is None else self._intro_forced
+        on = self._intro_set and first
+        self.intro.setVisible(on)
+        self.icon.setVisible(not on)
+        if self.button is not None:
+            self.button.setProperty("kind", "primary" if on else "secondary")
+            repolish(self.button)
 
 
 # ----- lists with tick boxes (DESIGN.md, "Selecting and ticking") -----
@@ -897,6 +1038,16 @@ class FitColumns(QObject):
             self.busy = False
 
 
+def name_icon_buttons(root):
+    """Buttons that show only an icon get their tooltip as the name a screen reader says (WCAG 4.1.2)."""
+    from PySide6.QtWidgets import QAbstractButton
+    for b in root.findChildren(QAbstractButton):
+        if not b.text().strip() and not b.accessibleName():
+            name = (b.toolTip() or "").split("\n")[0].split(" (")[0].strip()
+            if name:
+                b.setAccessibleName(name)
+
+
 def fit_views(root):
     """Every list and table under root: no sideways scrolling; tables keep their columns inside their width."""
     from PySide6.QtWidgets import QAbstractItemView, QListView, QTableView, QTreeView
@@ -939,9 +1090,10 @@ class TintDelegate(QStyledItemDelegate):
         if bg is not None:
             painter.fillRect(QRect(left, r.top(), r.right() - left + 1, r.height()), bg)
         super().paint(painter, option, index)
-        if option.state & QStyle.StateFlag.State_Selected:
-            # The outline is drawn as solid bands inside the row, so no edge falls outside the view and gets cut.
-            view = self.parent()
+        view = self.parent()
+        if option.state & QStyle.StateFlag.State_Selected and view is not None and view.hasFocus():
+            # The selected row is tinted (style sheet); while the list has the keyboard's focus it's outlined too,
+            # so you can see where the arrow keys are. Drawn as bands inside the row, so no edge gets cut.
             if hasattr(view, "header"):
                 cols = view.header().count()
             elif hasattr(view, "horizontalHeader"):
@@ -979,7 +1131,6 @@ class Ticking(QObject):
         tree.itemChanged.connect(self._changed)
 
     def eventFilter(self, obj, event):
-        from PySide6.QtCore import QEvent
         if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
             item = self.tree.itemAt(event.position().toPoint())
             if item is None or not (item.flags() & Qt.ItemIsUserCheckable):
@@ -1134,7 +1285,13 @@ class Page(QWidget):
         if first is not None and first.objectName() == "toolbar":
             self.body.removeWidget(first)
             self.header.dock(first)
+            # its name and what it does move to its first visit: every empty state that can show them
+            colour = theme.accent_of(self)
+            for w in self.findChildren(QWidget):
+                if callable(getattr(w, "set_intro", None)):
+                    w.set_intro(self.icon, self.title, self.subtitle, colour)
         fit_views(self)
+        name_icon_buttons(self)
         # Dragging folders or files in from File Explorer works like choosing them (see dropped()).
         self.setAcceptDrops(True)
         self._drop_hint = QLabel(self)

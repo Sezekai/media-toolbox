@@ -24,8 +24,10 @@ import settings
 import theme
 from app_pages import Box, splitter
 from pages_common import plural
-from widgets import FlexRow, Page, button, label, tool_row, toolbar
+from widgets import FlexRow, Page, lead, paint_intro, button, label, tool_row, toolbar
 
+FIRST_TEXT = ("Add pictures or a folder. Each one is looked at and its crop drawn on, ready for you to check here "
+              "before saving.")
 ROLE = Qt.UserRole
 TILE = 190
 SAVE_MODES = [("next", "next to the original, as “… (cropped)”"), ("folder", "in a folder…"),
@@ -63,6 +65,11 @@ class CropEditor(QWidget):
         self.adding = False
         self.drag_new_index = None
         self.empty_text = ""
+        self.intro = None
+
+    def set_intro(self, icon_name, title, about, colour):
+        self.intro = (icon_name, title, about, colour)
+        self.update()
 
     def show_crop(self, image, crop):
         self.image, self.crop = image, crop
@@ -115,6 +122,9 @@ class CropEditor(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         if self.image is None or self.crop is None:
+            if self.intro and self.empty_text.startswith("Add "):  # nothing added yet: the first visit
+                paint_intro(p, self.rect(), self.intro, self.empty_text)
+                return
             p.setPen(QColor(theme.MUTED))
             p.drawText(self.rect().adjusted(30, 0, -30, 0), Qt.AlignCenter | Qt.TextWordWrap, self.empty_text)
             return
@@ -253,7 +263,7 @@ class CropBordersPage(Page):
 
         bar, rows = toolbar()
         row = tool_row()
-        add = button("Add pictures…", "primary", icons.icon("image", theme.ON_ACCENT, 16))
+        self.add_btn = add = button("Add pictures…", "primary", icons.icon("image", theme.ON_ACCENT, 16))
         add.clicked.connect(self.choose_files)
         row.addWidget(add)
         addf = button("Add a folder…", icon=icons.icon("folder", theme.TEXT, 16))
@@ -346,8 +356,7 @@ class CropBordersPage(Page):
         rv.addLayout(tools)
         self.editor = CropEditor()
         self.editor.changed.connect(self._edited)
-        self.editor.empty_text = ("Add pictures or a folder. Each one is looked at and its crop drawn on, ready "
-                                  "for you to check here before saving.")
+        self.editor.empty_text = FIRST_TEXT
         rv.addWidget(self.editor, 1)
         self.note = label("", "caption", wrap=True)
         rv.addWidget(self.note)
@@ -483,6 +492,7 @@ class CropBordersPage(Page):
             self.grid.setCurrentRow(min(max(0, row if keep_row else row), len(self.paths) - 1))
             self._picked(self.grid.currentRow())
         else:
+            self.editor.empty_text = FIRST_TEXT
             self.editor.show_crop(None, None)
             self.name.setText("")
             self.note.setText("")
@@ -497,6 +507,8 @@ class CropBordersPage(Page):
         pieces = sum(len(self.crops[p].boxes) for p in ready)
         waiting = sum(1 for p in self.paths if p not in self.found)
         self.save_btn.setEnabled(bool(ready) and not self.analysing)
+        lead(self.add_btn, not n, "image")  # with pictures in, Save all is the next step
+        lead(self.save_btn, bool(n), "save")
         self.save_btn.setText(f"Save all {pieces}" if pieces > 1 else "Save all")
         bits = []
         if n:

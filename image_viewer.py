@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePol
 import fileops
 import icons
 import theme
-from widgets import button, label, repolish, tag
+from widgets import EmptyState, button, label, repolish, tag
 
 IMAGE_TYPES = {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
 LOSSLESS = {"PNG", "BMP", "TIFF", "GIF"}
@@ -369,12 +369,14 @@ class Viewer(QWidget):
         bh.addWidget(self.modes)
         zout = button("−", "ghost", tip="Zoom out (−)")
         zout.setFixedWidth(34)
+        zout.setAccessibleName("Zoom out")
         zout.clicked.connect(lambda: self.zoom_at(0.8, None, None))
         self.zlab = label("Fit", "caption")
         self.zlab.setMinimumWidth(96)
         self.zlab.setAlignment(Qt.AlignCenter)
         zin = button("+", "ghost", tip="Zoom in (+)")
         zin.setFixedWidth(34)
+        zin.setAccessibleName("Zoom in")
         zin.clicked.connect(lambda: self.zoom_at(1.25, None, None))
         fit = button("Fit", "ghost", tip="Fit (0)")
         fit.clicked.connect(self.fit)
@@ -426,8 +428,7 @@ class Viewer(QWidget):
         self.grid.setSpacing(theme.GAP - 2)
         v.addWidget(self.area, 1)
         self.panes = []
-        self.empty = label("", "empty", wrap=True)
-        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty = EmptyState("image", "")
         self.grid.addWidget(self.empty, 0, 0)
         self.heads_hidden = False
 
@@ -476,10 +477,13 @@ class Viewer(QWidget):
             return True
         return False
 
-    def set_empty(self, text):
+    def set_empty(self, text, intro=False):
+        """Show a sentence where the pictures go; intro: it's the tool's first visit (nothing added yet), so its
+        name and what it does show above (Intro)."""
         self.infos = []
         self.rebuild()
-        self.empty.setText(text)
+        self.empty.show_intro(intro)
+        self.empty.set_text(text)
 
     def rebuild(self):
         for p in self.panes:

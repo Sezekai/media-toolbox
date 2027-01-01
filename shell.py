@@ -6,9 +6,9 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox,
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QMenu,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QTabBar, QTextEdit, QVBoxLayout, QWidget)
 
@@ -27,8 +27,8 @@ import version
 from widgets import Bridge, ElidedLabel, button, label, repolish
 
 TOP_H = 40      # the top bar
-CATS_H = 48     # Home and the groups
-TOOLS_H = 42    # the open group's tools
+NAV_H = 44      # the one row of navigation: Home, the groups, the open group's tools
+PILL_H = 30     # Home and group pills
 DRAWER_H = 220
 STALL_SECONDS = 20
 
@@ -208,8 +208,14 @@ class TopBar(QFrame):
         job = queue.current
         waiting = len(queue.waiting)
         if job is None:
-            self._show_idle(queue.last)
+            # idle: nothing changes until a job starts or ends, so the check every 250 ms costs nothing
+            key = (id(queue.last), getattr(queue.last, "finished", None), theme.ACCENT, theme.TEXT, theme.LINE2,
+                   theme.FONT_SIZE, self.width())
+            if key != getattr(self, "_idle_key", None):
+                self._idle_key = key
+                self._show_idle(queue.last)
             return
+        self._idle_key = None
         share = job.fraction()
         sliding = share is None
         shown = None if sliding else min(share, 0.99)  # capped until truly finished
@@ -440,27 +446,58 @@ class JobPill(QAbstractButton):
 
 
 # ----- the two rows of tabs (Darkroom's navigation): groups, then the group's tools -----
-class CatPill(QAbstractButton):
-    """A group tab: a pill with the group's dot, its name and how many tools it has; filled with the group's
-    colour when it's the open group."""
+class _NavButton(QAbstractButton):
+    """What the navigation row's pills, tabs and More share: Tab reaches them, Space or Enter opens them, and
+    they draw a ring while they have the keyboard's focus (DESIGN.md, "Navigation")."""
 
-    def __init__(self, key, text, colour, count=None, icon_name=None):
+    def __init__(self):
         super().__init__()
-        self.key, self.text_, self.colour, self.count, self.icon_name = key, text, colour, count, icon_name
         self.attention = False
-        self.setCheckable(True)
+        self._keyboard = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.NoFocus)
+        self.setFocusPolicy(Qt.TabFocus)
         self.setAttribute(Qt.WA_Hover, True)
+
+    def focusInEvent(self, event):
+        self._keyboard = event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason,
+                                            Qt.OtherFocusReason)
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        self._keyboard = False
+        super().focusOutEvent(event)
+        self.update()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+            return
+        super().keyPressEvent(event)
+
+    def focus_ring(self, p, r, radius):
+        if self.hasFocus() and self._keyboard:
+            p.setPen(QPen(QColor(theme.TEXT), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), radius, radius)
+
+
+class CatPill(_NavButton):
+    """Home (its icon alone) or a group: a pill with the group's dot and name, filled with the group's colour
+    when it's the open group."""
+
+    def __init__(self, key, text, colour, icon_name=None):
+        super().__init__()
+        self.key, self.text_, self.colour, self.icon_name = key, text, colour, icon_name
+        self.setCheckable(True)
         self.setAccessibleName(text)
-        self.setFixedHeight(32)
+        self.setFixedHeight(PILL_H)
 
     def sizeHint(self):
-        fm = QFontMetrics(theme.tabs_font())
-        w = 16 + (16 if self.icon_name else 9) + 9 + fm.horizontalAdvance(self.text_)
-        if self.count is not None:
-            w += 8 + QFontMetrics(theme.label_font()).horizontalAdvance(str(self.count))
-        return QSize(w + 16, 32)
+        if self.icon_name:
+            return QSize(PILL_H, PILL_H)
+        fm = QFontMetrics(theme.tabs_font(theme.FONT_SIZE - 1))
+        return QSize(14 + 8 + 8 + fm.horizontalAdvance(self.text_) + 14, PILL_H)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -468,76 +505,63 @@ class CatPill(QAbstractButton):
         on, hover = self.isChecked(), self.underMouse()
         col = QColor(self.colour)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(col if (on or hover) else QColor(theme.LINE))
-        p.setBrush(col if on else QColor(theme.PANEL))
+        edge = col if (on or hover) and not self.icon_name else QColor(theme.TEXT if on or hover else theme.LINE)
+        p.setPen(edge)
+        p.setBrush(col if on and not self.icon_name else QColor(theme.RAISED if on else theme.PANEL))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-        ink = QColor("#111111") if on else QColor(theme.TEXT if hover else theme.mix(theme.TEXT, theme.SEC, 0.4))
-        x, mid = 16, self.height() / 2
+        mid = self.height() / 2
         if self.icon_name:
-            p.drawPixmap(int(x), int(mid - 8), icons.pixmap(self.icon_name, ink.name(), 16))
-            x += 16
+            p.drawPixmap(int(self.width() / 2 - 8), int(mid - 8), icons.pixmap(self.icon_name, theme.TEXT, 16))
         else:
+            ink = QColor(theme.ON_GROUP) if on else QColor(theme.TEXT if hover else theme.mix(theme.TEXT, theme.SEC, 0.3))
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#111111") if on else col)
-            p.drawEllipse(int(x), int(mid - 4.5), 9, 9)
-            x += 9
-        x += 9
-        f = theme.tabs_font()
-        p.setFont(f)
-        p.setPen(ink)
-        tw = QFontMetrics(f).horizontalAdvance(self.text_)
-        p.drawText(QRect(int(x), 0, tw + 2, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), self.text_)
-        x += tw + 8
-        if self.count is not None:
-            lf = theme.label_font()
-            p.setFont(lf)
-            c = QColor(ink)
-            c.setAlphaF(0.6)
-            p.setPen(c)
-            p.drawText(QRect(int(x), 0, 40, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), str(self.count))
+            p.setBrush(QColor(theme.ON_GROUP) if on else col)
+            p.drawEllipse(QRectF(14, mid - 4, 8, 8))
+            f = theme.tabs_font(theme.FONT_SIZE - 1)
+            p.setFont(f)
+            p.setPen(ink)
+            p.drawText(QRect(30, 0, self.width() - 30, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), self.text_)
         if self.attention and not on:
-            p.setPen(Qt.NoPen)
+            p.setPen(QPen(QColor(theme.RAIL), 2))
             p.setBrush(col)
-            p.drawEllipse(self.width() - 10, 3, 7, 7)
+            p.drawEllipse(QRectF(self.width() - 10, 1, 8, 8))
+        self.focus_ring(p, self.rect(), self.height() / 2)
         p.end()
 
 
-class ToolTab(QAbstractButton):
-    """A tool in the second row: its icon in the group's colour and its name; underlined in the colour when open."""
+class ToolTab(_NavButton):
+    """A tool after the groups: its icon in the group's colour and its name, underlined in the colour when open."""
+    PAD = 12
 
     def __init__(self, key, text, icon_name, colour):
         super().__init__()
         self.key, self.text_, self.icon_name, self.colour = key, text, icon_name, colour
-        self.attention = False
         self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setAttribute(Qt.WA_Hover, True)
         self.setAccessibleName(text)
-        self.setToolTip(text)
+        self.setFixedHeight(NAV_H)
 
     def _font(self):
         f = theme.font("body")
-        f.setPixelSize(theme.FONT_SIZE + 1)
-        f.setWeight(QFont.Weight(500 if not self.isChecked() else 600))
+        f.setPixelSize(theme.FONT_SIZE)
+        f.setWeight(QFont.Weight(600 if self.isChecked() else 400))
         return f
 
     def sizeHint(self):
         f = theme.font("body")
-        f.setPixelSize(theme.FONT_SIZE + 1)
+        f.setPixelSize(theme.FONT_SIZE)
         f.setWeight(QFont.Weight(600))
-        return QSize(16 + 8 + QFontMetrics(f).horizontalAdvance(self.text_) + 2, TOOLS_H)
+        return QSize(self.PAD + 16 + 7 + QFontMetrics(f).horizontalAdvance(self.text_) + self.PAD + 2, NAV_H)
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         on, hover = self.isChecked(), self.underMouse()
         mid = self.height() / 2
-        p.drawPixmap(0, int(mid - 8), icons.pixmap(self.icon_name, self.colour, 16))
-        f = self._font()
-        p.setFont(f)
-        p.setPen(QColor(theme.TEXT if (on or hover) else theme.mix(theme.TEXT, theme.SEC, 0.7)))
-        p.drawText(QRect(24, 0, self.width() - 24, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), self.text_)
+        p.drawPixmap(self.PAD, int(mid - 8), icons.pixmap(self.icon_name, self.colour, 16))
+        p.setFont(self._font())
+        p.setPen(QColor(theme.TEXT if (on or hover) else theme.mix(theme.TEXT, theme.SEC, 0.45)))
+        x = self.PAD + 16 + 7
+        p.drawText(QRect(x, 0, self.width() - x, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), self.text_)
         if on:
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(self.colour))
@@ -545,34 +569,88 @@ class ToolTab(QAbstractButton):
         if self.attention:
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(self.colour))
-            p.drawEllipse(self.width() - 6, 8, 6, 6)
+            p.drawEllipse(QRectF(self.width() - self.PAD + 1, 10, 6, 6))
+        self.focus_ring(p, self.rect().adjusted(2, 6, -2, -6), 10)
         p.end()
 
 
-class GroupBar(QFrame):
-    """The first row: Home and the four groups."""
+class MoreTab(_NavButton):
+    """More ▾: the tools that don't fit on the row, in a menu."""
+
+    def __init__(self, row):
+        super().__init__()
+        self.row = row
+        self.setAccessibleName("More tools")
+        self.setToolTip("More tools")
+        self.setFixedHeight(PILL_H)
+        self.clicked.connect(self._menu)
+
+    def sizeHint(self):
+        return QSize(14 + QFontMetrics(theme.font("button")).horizontalAdvance("More") + 8 + 14 + 10, PILL_H)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QColor(theme.EDGE_BUTTON))
+        p.setBrush(QColor(theme.RAISED2 if self.underMouse() else theme.RAISED))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.setFont(theme.font("button"))
+        p.setPen(QColor(theme.TEXT))
+        tw = QFontMetrics(theme.font("button")).horizontalAdvance("More")
+        p.drawText(QRect(14, 0, tw + 2, self.height()), int(Qt.AlignVCenter | Qt.AlignLeft), "More")
+        x = 14 + tw + 6
+        if self.attention:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.WARN))
+            p.drawEllipse(QRectF(x, self.height() / 2 - 7, 6, 6))
+            x += 8
+        p.drawPixmap(int(x), int(self.height() / 2 - 7), icons.pixmap("sort_down", theme.SEC, 14))
+        self.focus_ring(p, self.rect(), self.height() / 2)
+        p.end()
+
+    def _menu(self):
+        menu = QMenu(self)
+        for t in self.row.hidden_tabs():
+            act = menu.addAction(icons.icon(t.icon_name, t.colour, 16), t.text_ + ("  •" if t.attention else ""))
+            act.triggered.connect(lambda _c=False, k=t.key: self.row.window_.show_page(k))
+        menu.addSeparator()
+        note = menu.addAction("Ctrl+Tab goes to the next tool")
+        note.setEnabled(False)
+        menu.exec(self.mapToGlobal(QPoint(0, self.height() + 4)))
+
+
+class NavRow(QFrame):
+    """The one row of navigation under the top bar (DESIGN.md, "Navigation"): Home and the four groups on the
+    left, then the open group's tools. On Home it shows the tools you used last; on Look and Settings, those two.
+    Tools that don't fit go under More (the open one always shows)."""
 
     def __init__(self, window):
         super().__init__()
         self.window_ = window
-        self.setObjectName("catbar")
-        self.setFixedHeight(CATS_H)
-        h = QHBoxLayout(self)
-        h.setContentsMargins(20, 0, 20, 0)
-        h.setSpacing(8)
+        self.setObjectName("navrow")
+        self.setFixedHeight(NAV_H)
+        self.attention = set()
         self.pills = {}
-        home = CatPill("home", "Home", tool_groups.GENERAL, icon_name="home")
-        home.clicked.connect(lambda: window.show_page("home"))
-        self.pills["home"] = home
-        h.addWidget(home)
-        for gid, name, _head, colour, keys in tool_groups.GROUPS:
-            pill = CatPill(gid, name, colour, len(keys))
-            pill.setToolTip(f"{name}: {', '.join(window.page_titles.get(k, k) for k in keys)}")
+        self.tabs = []
+        self._shown_for = None
+        self.home = CatPill("home", "Home", tool_groups.GENERAL, icon_name="home")
+        self.home.setToolTip("Home (Ctrl+0)")
+        self.home.setParent(self)
+        self.home.clicked.connect(lambda: window.show_page("home"))
+        self.pills["home"] = self.home
+        for n, (gid, name, _head, colour, keys) in enumerate(tool_groups.GROUPS):
+            pill = CatPill(gid, name, colour)
+            pill.setParent(self)
+            pill.setToolTip(f"{name} (Ctrl+{n + 1}): {', '.join(window.page_titles.get(k, k) for k in keys)}")
             pill.clicked.connect(lambda _c=False, g=gid: window.show_page(f"group:{g}"))
             self.pills[gid] = pill
-            h.addWidget(pill)
-        h.addStretch(1)
+        self.lead = label("", "label")
+        self.lead.setParent(self)
+        self.more = MoreTab(self)
+        self.more.setParent(self)
 
+    # ----- what it shows -----
     def set_active(self, key):
         """key: "home", a group's id, or None (Look and Settings belong to no group)."""
         for k, pill in self.pills.items():
@@ -583,23 +661,6 @@ class GroupBar(QFrame):
         for gid, _n, _h, _c, tools in tool_groups.GROUPS:
             self.pills[gid].attention = any(k in keys for k in tools)
             self.pills[gid].update()
-
-
-class ToolRow(QFrame):
-    """The second row: the open group's tools. On Home it shows the tools you used last; on Look and Settings,
-    those two."""
-
-    def __init__(self, window):
-        super().__init__()
-        self.window_ = window
-        self.setObjectName("toolrow")
-        self.setFixedHeight(TOOLS_H)
-        self.h = QHBoxLayout(self)
-        self.h.setContentsMargins(24, 0, 24, 0)
-        self.h.setSpacing(26)
-        self.tabs = []
-        self.attention = set()
-        self._shown_for = None
 
     def show_for(self, key):
         group = tool_groups.group_of(key)
@@ -612,16 +673,13 @@ class ToolRow(QFrame):
             wanted = ("app",)
         if wanted != self._shown_for:
             self._shown_for = wanted
-            while self.h.count():
-                item = self.h.takeAt(0)
-                if item.widget():
-                    item.widget().hide()
-                    item.widget().deleteLater()
+            for t in self.tabs:
+                t.hide()
+                t.deleteLater()
             self.tabs = []
+            self.lead.setText("")
             if wanted[0] == "recent":
-                lead = label("Recent" if wanted[1] else "Tools you use show here", "label")
-                lead.setText(lead.text().upper())
-                self.h.addWidget(lead)
+                self.lead.setText(("Recent" if wanted[1] else "Tools you use show here").upper())
                 for k in wanted[1]:
                     self._tab(k, tool_groups.colour_of(k))
             elif wanted[0] == "group":
@@ -632,18 +690,88 @@ class ToolRow(QFrame):
                 for k in ("look", "settings"):
                     if k in self.window_.pages:
                         self._tab(k, tool_groups.GENERAL)
-            self.h.addStretch(1)
+            self._set_tab_order()
         for t in self.tabs:
             t.setChecked(t.key == key)
             t.attention = t.key in self.attention
             t.update()
+        self._arrange()
 
     def _tab(self, key, colour):
         t = ToolTab(key, self.window_.page_titles.get(key, key), self.window_.page_icons.get(key, "logo"), colour)
-        t.setFixedHeight(TOOLS_H)
+        t.setParent(self)
+        t.setToolTip(f"{t.text_} · Ctrl+Tab goes to the next tool")
         t.clicked.connect(lambda _c=False, k=key: self.window_.show_page(k))
+        t.show()
         self.tabs.append(t)
-        self.h.addWidget(t)
+
+    def _set_tab_order(self):
+        chain = [self.home] + [self.pills[g[0]] for g in tool_groups.GROUPS] + self.tabs + [self.more]
+        for a, b in zip(chain, chain[1:]):
+            QWidget.setTabOrder(a, b)
+
+    def hidden_tabs(self):
+        return [t for t in self.tabs if not t.isVisible()]
+
+    def focus_chain(self):
+        """The row's buttons in order, as the arrow keys move along them."""
+        return [w for w in [self.home] + [self.pills[g[0]] for g in tool_groups.GROUPS] + self.tabs + [self.more]
+                if w.isVisible()]
+
+    # ----- placing them -----
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange()
+
+    def _arrange(self):
+        x, mid = 20, self.height() // 2
+        for w in [self.home] + [self.pills[g[0]] for g in tool_groups.GROUPS]:
+            size = w.sizeHint()
+            w.setGeometry(x, mid - size.height() // 2, size.width(), size.height())
+            x += size.width() + 6
+        self._divider_x = x + 6
+        x += 14
+        if self.lead.text():
+            lw = self.lead.sizeHint().width()
+            self.lead.setGeometry(x + 6, 0, lw, self.height())
+            self.lead.show()
+            x += lw + 14
+        else:
+            self.lead.hide()
+        right = self.width() - 20
+        widths = [t.sizeHint().width() for t in self.tabs]
+        more_w = self.more.sizeHint().width() + 8
+        show = [True] * len(self.tabs)
+        if x + sum(widths) > right:
+            room, used = right - more_w, x
+            for i, w in enumerate(widths):
+                show[i] = used + w <= room
+                used += w if show[i] else 0
+            current = next((i for i, t in enumerate(self.tabs) if t.isChecked()), None)
+            if current is not None and not show[current]:
+                # the open tool always shows: it takes the place of the last tabs that fit
+                for i in reversed(range(len(self.tabs))):
+                    if show[i] and sum(w for w, s in zip(widths, show) if s) + widths[current] + x > room:
+                        show[i] = False
+                show[current] = True
+        for t, w, on in zip(self.tabs, widths, show):
+            t.setVisible(on)
+            if on:
+                t.setGeometry(x, 0, w, self.height())
+                x += w
+        hidden = [t for t, on in zip(self.tabs, show) if not on]
+        self.more.setVisible(bool(hidden))
+        if hidden:
+            self.more.attention = any(t.attention for t in hidden)
+            ms = self.more.sizeHint()
+            self.more.setGeometry(x + 8, mid - ms.height() // 2, ms.width(), ms.height())
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.fillRect(QRect(getattr(self, "_divider_x", 0), self.height() // 2 - 9, 1, 18), QColor(theme.LINE))
+        p.end()
 
 
 class GpuChip(QWidget):
@@ -897,12 +1025,10 @@ class MainWindow(QMainWindow):
         for key, name, _icon, cls in bottom:
             if cls is not None:
                 self._add_page(key, name, cls)
-        self.groupbar = GroupBar(self)
-        self.groupbar.set_attention(self._attention)
-        self.toolrow = ToolRow(self)
-        self.toolrow.attention = self._attention
-        v.addWidget(self.groupbar)
-        v.addWidget(self.toolrow)
+        self.nav = NavRow(self)
+        self.nav.attention = self._attention
+        self.nav.set_attention(self._attention)
+        v.addWidget(self.nav)
         v.addWidget(self.content_host, 1)
 
     def _add_page(self, key, name, cls):
@@ -951,11 +1077,11 @@ class MainWindow(QMainWindow):
         self.current_key = key
         self.stack.setCurrentWidget(self.pages[key].parentWidget())
         group = tool_groups.group_of(key)
-        self.groupbar.set_active("home" if key == "home" else group[0] if group else None)
+        self.nav.set_active("home" if key == "home" else group[0] if group else None)
         if tool_groups.group_of(key) and not key.startswith("group:"):
             recent = [key] + [k for k in settings.load().get("recent_tools", []) if k != key]
             settings.save({"recent_tools": recent[:8]})
-        self.toolrow.show_for(key)
+        self.nav.show_for(key)
         self.titlebar.set_active(key if key in ("look", "settings") else None)
         self.setWindowTitle(f"Media Toolbox · {self.page_titles[key]}")
         self.pages[key].set_panels_hidden(self.panels_hidden)
@@ -969,12 +1095,12 @@ class MainWindow(QMainWindow):
     def set_attention(self, key, on):
         """A dot on a tool's tab (and its group's) when it has something to show you."""
         (self._attention.add if on else self._attention.discard)(key)
-        if not hasattr(self, "groupbar"):
-            return  # a screen asked while the window is still being built; the bars read the set when made
-        self.groupbar.set_attention(self._attention)
-        self.toolrow.attention = self._attention
+        if not hasattr(self, "nav"):
+            return  # a screen asked while the window is still being built; the row reads the set when made
+        self.nav.set_attention(self._attention)
+        self.nav.attention = self._attention
         if self.current_key:
-            self.toolrow.show_for(self.current_key)
+            self.nav.show_for(self.current_key)
 
     # ----- jobs -----
     def start(self, job):
@@ -1063,11 +1189,11 @@ class MainWindow(QMainWindow):
     # ----- look -----
     def _recolour(self):
         self.titlebar.refresh_icons()
-        for w in (self.groupbar, self.toolrow):
-            w.update()
-            for c in w.findChildren(QAbstractButton):
-                c.updateGeometry()
-                c.update()
+        self.nav.update()
+        for c in self.nav.findChildren(QAbstractButton):
+            c.updateGeometry()
+            c.update()
+        self.nav._arrange()
         self.update()
 
     # ----- window -----
@@ -1096,8 +1222,7 @@ class MainWindow(QMainWindow):
 
     def _show_tabs(self):
         on = not self.panels_hidden and not settings.load().get("rail_hidden", False)
-        self.groupbar.setVisible(on)
-        self.toolrow.setVisible(on)
+        self.nav.setVisible(on)
 
     def toggle_panels(self):
         self.panels_hidden = not self.panels_hidden
@@ -1106,7 +1231,7 @@ class MainWindow(QMainWindow):
             self.page().set_panels_hidden(self.panels_hidden)
 
     def toggle_rail(self):
-        """M: hide or show the two rows of tabs (remembered)."""
+        """M: hide or show the row of tabs (remembered)."""
         settings.save({"rail_hidden": not settings.load().get("rail_hidden", False)})
         self._show_tabs()
 
@@ -1217,6 +1342,8 @@ class MainWindow(QMainWindow):
             return False  # a dialog is open: it handles its own keys
         if key == Qt.Key_Escape:
             return self._escape()
+        if self._nav_key(key, ctrl, shift):
+            return True
         typing = self._typing()
         page = self.page()
         if ctrl and shift and key == Qt.Key_I:
@@ -1275,6 +1402,46 @@ class MainWindow(QMainWindow):
         if key in (Qt.Key_Up, Qt.Key_Down) and hasattr(page, "updown"):
             return bool(page.updown(1 if key == Qt.Key_Up else -1))
         return False
+
+    def _nav_key(self, key, ctrl, shift):
+        """Moving round the tools from the keyboard (DESIGN.md, "Navigation"): Ctrl+0 Home, Ctrl+1 to Ctrl+4 the
+        groups, Ctrl+Tab and Ctrl+Shift+Tab the next and previous tool; on the row itself the arrow keys move
+        along it and Space or Enter opens what has the focus."""
+        if ctrl and Qt.Key_0 <= key <= Qt.Key_4 and not shift:
+            n = key - Qt.Key_0
+            if n == 0:
+                self.show_page("home")
+            elif n - 1 < len(tool_groups.GROUPS):
+                self.show_page(f"group:{tool_groups.GROUPS[n - 1][0]}")
+            return True
+        if ctrl and key in (Qt.Key_Tab, Qt.Key_Backtab):
+            self.next_tool(-1 if (shift or key == Qt.Key_Backtab) else 1)
+            return True
+        fw = QApplication.focusWidget()
+        if isinstance(fw, _NavButton) and not ctrl:
+            if key in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+                fw.click()
+                return True
+            if key in (Qt.Key_Left, Qt.Key_Right):
+                chain = self.nav.focus_chain()
+                if fw in chain:
+                    i = max(0, min(len(chain) - 1, chain.index(fw) + (1 if key == Qt.Key_Right else -1)))
+                    chain[i].setFocus(Qt.TabFocusReason)
+                return True
+        return False
+
+    def next_tool(self, step):
+        """The next (or previous) tool in the open group, round the end; from Home, the first recent one."""
+        key = self.current_key or "home"
+        group = tool_groups.group_of(key)
+        tools = ([k for k in group[4] if k in self.pages] if group else
+                 [t.key for t in self.nav.tabs])
+        if not tools:
+            return
+        if key in tools:
+            self.show_page(tools[(tools.index(key) + step) % len(tools)])
+        else:
+            self.show_page(tools[0 if step > 0 else -1])
 
     def _focus_filter(self):
         page = self.page()
