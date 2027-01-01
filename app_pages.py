@@ -563,7 +563,7 @@ class SettingsPage(Page):
         self.update_btn.setVisible(bool(engine))
         ok, text = de.ffmpeg_ready()
         if not ok:
-            self.engine_status.setText(self.engine_status.text_full() + f" FFmpeg for it: {text}.")
+            self.engine_status.setText(self.engine_status.text() + f" FFmpeg for it: {text}.")
         self.ffmpeg_btn.setVisible(not ok)
         self.app.set_attention("dup", not engine)
 
